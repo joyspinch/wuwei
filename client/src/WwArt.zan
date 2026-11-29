@@ -1,0 +1,398 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Kit;
+
+// 云阶问道 —— 程序化美术：水墨山峦、打坐修士、精怪、药材/丹药图标、玉色面板。
+public class WwArt {
+    public const int Ink = 0xFF0B1517;
+    public const int Jade = 0xFF3E8F7E;
+    public const int JadeHi = 0xFF7FD6BE;
+    public const int Gold = 0xFFF2CE73;
+    public const int Paper = 0xFFEDE4CF;
+    public const int Dim = 0xFF8FA6A0;
+    public const int Red = 0xFFE0645A;
+
+    // 实心三角形（逐物理像素行扫描）
+    public static void Tri(double x0, double y0, double x1, double y1, double x2, double y2, int col) {
+        double ax = G.X(x0); double ay = G.Y(y0);
+        double bx = G.X(x1); double by = G.Y(y1);
+        double cx = G.X(x2); double cy = G.Y(y2);
+        double t;
+        if (ay > by) { t = ax; ax = bx; bx = t; t = ay; ay = by; by = t; }
+        if (ay > cy) { t = ax; ax = cx; cx = t; t = ay; ay = cy; cy = t; }
+        if (by > cy) { t = bx; bx = cx; cx = t; t = by; by = cy; cy = t; }
+        if (cy - ay < 1) { return; }
+        for (int y = (int)ay; y < (int)cy; y = y + 1) {
+            double fy = y + 0.5;
+            double xa = ax + (cx - ax) * (fy - ay) / (cy - ay);
+            double xb;
+            if (fy < by) { xb = by - ay < 0.001 ? bx : ax + (bx - ax) * (fy - ay) / (by - ay); }
+            else { xb = cy - by < 0.001 ? bx : bx + (cx - bx) * (fy - by) / (cy - by); }
+            if (xa > xb) { t = xa; xa = xb; xb = t; }
+            int w = (int)(xb - xa + 0.5);
+            if (w > 0) { G.c.FillRect((int)(xa + 0.5), y, w, 1, col); }
+        }
+    }
+    // 自动换行（避头点：标点不落在行首）
+    public static double Wrap(double x, double y, double maxW, string s, int col, double size, double lineH) {
+        if (!Tr.CharWrap() || Tr.Code() == "th") { return Tr.TextWrap(x, y, maxW, s, col, size, lineH); }
+        string line = "";
+        double yy = y;
+        List<string> chars = Txt.Chars(s);
+        string punct = "，。、！？；：）」』%";
+        for (int i = 0; i < chars.Count; i = i + 1) {
+            string ch = chars[i];
+            string trial = line + ch;
+            if (G.Measure(trial, size) > maxW && line != "" && punct.IndexOf(ch) < 0) {
+                G.Text(x, yy, line, col, size, false);
+                yy = yy + lineH;
+                line = ch;
+            } else {
+                line = trial;
+            }
+        }
+        if (line != "") { G.Text(x, yy, line, col, size, false); yy = yy + lineH; }
+        return yy;
+    }
+    public static void Ellipse(double cx, double cy, double rx, double ry, int col) {
+        double pcx = G.tx + cx * G.k; double pcy = G.ty + cy * G.k;
+        double prx = rx * G.k; double pry = ry * G.k;
+        if (prx < 0.5 || pry < 0.5) { return; }
+        int y0 = (int)Math.Floor(pcy - pry); int y1 = (int)Math.Ceiling(pcy + pry);
+        for (int y = y0; y < y1; y = y + 1) {
+            double dy = (y + 0.5 - pcy) / pry;
+            if (dy <= -1 || dy >= 1) { continue; }
+            double hw = prx * Math.Sqrt(1 - dy * dy);
+            int xa = (int)Math.Floor(pcx - hw + 0.5);
+            int xb = (int)Math.Floor(pcx + hw + 0.5);
+            if (xb > xa) { G.c.FillRect(xa, y, xb - xa, 1, col); }
+        }
+    }
+
+    // ---- 背景：天色渐变 + 三层远山 + 云带 ----
+    public static void Sky(double t, int tint) {
+        G.VGrad(-G.ox, -G.oy, G.stageW, G.stageH, 0xFF15292E, 0xFF070D0F);
+        G.Glow(980, 120, 420, G.Lerp(0xFF4B7F78, tint, 0.3), 70);
+        G.Circle(1010, 118, 46, 0x30F4ECD0);
+        G.Circle(1010, 118, 38, 0x40F4ECD0);
+        WwArt.Range(t * 3, 430, 120, 0xFF1C3438, 0.011, 1.7);
+        WwArt.Range(t * 6 + 200, 520, 110, 0xFF142629, 0.016, 2.3);
+        WwArt.Range(t * 10 + 500, 610, 90, 0xFF0D1A1C, 0.023, 3.1);
+        for (int i = 0; i < 4; i = i + 1) {
+            double cx = ((t * (8 + i * 3) + i * 380) % 1700) - 200;
+            double cy = 200 + i * 90;
+            G.Glow(cx, cy, 160, 0xFF9DBEB6, 22);
+        }
+    }
+    // 程序化山脊线：叠加正弦，按 8px 竖条填充
+    static void Range(double off, double baseY, double amp, int col, double f, double seed) {
+        double x = -G.ox - 8;
+        double end = G.W + G.ox + 8;
+        while (x < end) {
+            double u = x + off;
+            double h = Math.Sin(u * f + seed) * 0.55 + Math.Sin(u * f * 2.3 + seed * 1.7) * 0.3 + Math.Sin(u * f * 5.1 + seed * 2.9) * 0.15;
+            double top = baseY - amp * (0.5 + 0.5 * h);
+            G.Rect(x, top, 4.5, G.H + G.oy - top, col);
+            x = x + 4;
+        }
+    }
+
+    // ---- 玉色面板 ----
+    public static void Panel(double x, double y, double w, double h) {
+        G.Shadow(x, y + 5, w, h, 14, 18, 0xA0000000);
+        G.RGrad(x, y, w, h, 14, 0xEE15282C, 0xEE0C1719);
+        G.RStroke(x, y, w, h, 14, 0xFF3C6A62, 1.5);
+        G.RStroke(x + 5, y + 5, w - 10, h - 10, 10, 0x2A9FE3CF, 1);
+        // 四角云纹点缀
+        WwArt.Corner(x + 12, y + 12);
+        WwArt.Corner(x + w - 12, y + 12);
+        WwArt.Corner(x + 12, y + h - 12);
+        WwArt.Corner(x + w - 12, y + h - 12);
+    }
+    static void Corner(double cx, double cy) {
+        G.Ring(cx, cy, 4, 0x806FB8A8, 1.2);
+        G.Circle(cx, cy, 1.5, 0x906FB8A8);
+    }
+    public static void Title(double x, double y, string s) {
+        double fs = Tr.Fit(s, 150, 19, 12);
+        G.TextL(x, y, s, WwArt.Gold, fs, true);
+        G.Rect(x, y + 15, G.Measure(s, fs), 2, 0x60F2CE73);
+    }
+    public static void Bar(double x, double y, double w, double h, double frac, int c0, int c1) {
+        if (frac < 0) { frac = 0; }
+        if (frac > 1) { frac = 1; }
+        G.RRect(x, y, w, h, h / 2, 0xFF071012);
+        if (frac > 0) {
+            double fw = Math.Max(h, w * frac);
+            G.RGrad(x, y, fw, h, h / 2, c1, c0);
+            G.RRect(x + 3, y + 2, fw - 6, h * 0.3, h * 0.15, 0x40FFFFFF);
+        }
+        G.RStroke(x, y, w, h, h / 2, 0x70A8D8CC, 1);
+    }
+
+    // ---- 打坐修士 ----
+    // glow: 0..1 灵气充盈度；tier: 大境界序号（决定光晕颜色）
+    public static int TierColor(int tier) {
+        int[] c = new int[] { 0xFF7FD6BE, 0xFF8FC8FF, 0xFFFFD36A, 0xFFE2A8FF, 0xFFFF9C7A, 0xFFB8FFEA, 0xFFFFF0B8, 0xFFFFB0D8, 0xFFFFFFFF };
+        if (tier > 8) { tier = 8; }
+        return c[tier];
+    }
+    public static void Cultivator(double cx, double cy, double s, double t, double glow, int tier, double pulse) {
+        int ac = WwArt.TierColor(tier);
+        double breathe = Math.Sin(t * 1.6) * 0.5 + 0.5;
+        // 光晕与灵环
+        G.Glow(cx, cy - 20 * s, (150 + 40 * glow + 30 * pulse) * s, ac, (int)(40 + 70 * glow + 90 * pulse));
+        for (int i = 0; i < 3; i = i + 1) {
+            double ph = (t * 0.35 + i / 3.0) % 1.0;
+            double r = (60 + ph * 110) * s;
+            G.Ring(cx, cy - 10 * s, r, G.A(ac, (1 - ph) * (0.25 + 0.5 * glow)), 1.5 * s);
+        }
+        // 蒲团
+        WwArt.Ellipse(cx, cy + 62 * s, 92 * s, 20 * s, 0xFF3A2A1E);
+        WwArt.Ellipse(cx, cy + 58 * s, 86 * s, 16 * s, 0xFF6B4A2E);
+        // 盘腿（袍摆）
+        WwArt.Ellipse(cx, cy + 44 * s, 78 * s, 26 * s, 0xFF1F3C46);
+        WwArt.Ellipse(cx, cy + 40 * s, 72 * s, 20 * s, 0xFF2A5361);
+        // 身躯（梯形袍身）
+        double sh = breathe * 2 * s;
+        WwArt.Tri(cx - 30 * s, cy - 34 * s - sh, cx + 30 * s, cy - 34 * s - sh, cx - 54 * s, cy + 40 * s, 0xFF2E5C6B);
+        WwArt.Tri(cx + 30 * s, cy - 34 * s - sh, cx + 54 * s, cy + 40 * s, cx - 54 * s, cy + 40 * s, 0xFF2E5C6B);
+        WwArt.Tri(cx - 8 * s, cy - 34 * s - sh, cx + 8 * s, cy - 34 * s - sh, cx, cy + 8 * s, 0xFFE9E1CF);
+        G.Line(cx - 30 * s, cy - 34 * s - sh, cx - 52 * s, cy + 38 * s, 0x60A8E0D8, 1.5 * s);
+        G.Line(cx + 30 * s, cy - 34 * s - sh, cx + 52 * s, cy + 38 * s, 0x60A8E0D8, 1.5 * s);
+        // 腰带
+        G.RRect(cx - 34 * s, cy + 2 * s, 68 * s, 7 * s, 3 * s, 0xFF9C7A3A);
+        // 手结印
+        G.Circle(cx - 10 * s, cy + 22 * s, 8 * s, 0xFFE8CBA8);
+        G.Circle(cx + 10 * s, cy + 22 * s, 8 * s, 0xFFE8CBA8);
+        G.Glow(cx, cy + 20 * s, 18 * s, ac, (int)(80 + 120 * glow));
+        // 头
+        double hy = cy - 56 * s - sh;
+        G.Circle(cx, hy, 19 * s, 0xFFE8CBA8);
+        G.Circle(cx, hy - 10 * s, 19 * s, 0xFF151A1D);
+        G.Rect(cx - 19 * s, hy - 10 * s, 38 * s, 8 * s, 0xFF151A1D);
+        G.Circle(cx, hy - 28 * s, 8 * s, 0xFF151A1D);
+        G.Rect(cx - 12 * s, hy - 30 * s, 24 * s, 3 * s, 0xFFC9A44A);
+        // 闭目
+        G.Line(cx - 9 * s, hy + 2 * s, cx - 3 * s, hy + 3 * s, 0xFF3A2A22, 1.5 * s);
+        G.Line(cx + 3 * s, hy + 3 * s, cx + 9 * s, hy + 2 * s, 0xFF3A2A22, 1.5 * s);
+        // 眉心一点
+        G.Circle(cx, hy - 5 * s, 2 * s, G.A(0xFFE0645A, 0.6 + 0.4 * glow));
+    }
+
+    // ---- 精怪 ----
+    public static void Foe(int shape, double cx, double cy, double s, int col, double t, double hit, bool boss) {
+        double bob = Math.Sin(t * 3.0) * 4 * s;
+        int body = hit > 0 ? G.Lerp(col, 0xFFFFFFFF, hit * 3) : col;
+        int dark = G.Lerp(col, 0xFF000000, 0.45);
+        if (boss) { G.Glow(cx, cy, 150 * s, 0xFFE0645A, 60); }
+        WwArt.Ellipse(cx, cy + 62 * s, 60 * s, 12 * s, 0x60000000);
+        if (shape == 0) {
+            WwArt.Ellipse(cx, cy + 10 * s + bob, 58 * s, 50 * s - bob * 0.5, dark);
+            WwArt.Ellipse(cx, cy + 6 * s + bob, 54 * s, 46 * s - bob * 0.5, body);
+            G.Circle(cx - 18 * s, cy - 6 * s + bob, 9 * s, 0xFFFFF4D6);
+            G.Circle(cx + 18 * s, cy - 6 * s + bob, 9 * s, 0xFFFFF4D6);
+            G.Circle(cx - 16 * s, cy - 5 * s + bob, 4.5 * s, WwArt.Ink);
+            G.Circle(cx + 20 * s, cy - 5 * s + bob, 4.5 * s, WwArt.Ink);
+            WwArt.Tri(cx - 30 * s, cy - 30 * s + bob, cx - 14 * s, cy - 36 * s + bob, cx - 34 * s, cy - 62 * s + bob, dark);
+            WwArt.Tri(cx + 30 * s, cy - 30 * s + bob, cx + 14 * s, cy - 36 * s + bob, cx + 34 * s, cy - 62 * s + bob, dark);
+        } else if (shape == 1) {
+            // 四足兽
+            WwArt.Ellipse(cx, cy + 10 * s + bob * 0.5, 62 * s, 30 * s, body);
+            G.Rect(cx - 46 * s, cy + 22 * s, 12 * s, 36 * s, dark);
+            G.Rect(cx - 22 * s, cy + 26 * s, 12 * s, 32 * s, dark);
+            G.Rect(cx + 14 * s, cy + 26 * s, 12 * s, 32 * s, dark);
+            G.Rect(cx + 36 * s, cy + 22 * s, 12 * s, 36 * s, dark);
+            WwArt.Ellipse(cx - 58 * s, cy - 14 * s + bob, 28 * s, 24 * s, body);
+            WwArt.Tri(cx - 70 * s, cy - 30 * s + bob, cx - 58 * s, cy - 32 * s + bob, cx - 72 * s, cy - 56 * s + bob, dark);
+            WwArt.Tri(cx - 52 * s, cy - 32 * s + bob, cx - 42 * s, cy - 28 * s + bob, cx - 46 * s, cy - 56 * s + bob, dark);
+            G.Circle(cx - 66 * s, cy - 16 * s + bob, 5 * s, 0xFFFFE36A);
+            WwArt.Tri(cx + 56 * s, cy + 4 * s, cx + 62 * s, cy + 14 * s, cx + 100 * s, cy - 30 * s + bob * 2, body);
+        } else if (shape == 2) {
+            // 石傀
+            G.RRect(cx - 44 * s, cy - 20 * s, 88 * s, 70 * s, 10 * s, dark);
+            G.RRect(cx - 40 * s, cy - 24 * s, 80 * s, 66 * s, 10 * s, body);
+            G.RRect(cx - 26 * s, cy - 66 * s + bob * 0.3, 52 * s, 42 * s, 8 * s, body);
+            G.RRect(cx - 70 * s, cy - 18 * s + bob, 26 * s, 56 * s, 8 * s, dark);
+            G.RRect(cx + 44 * s, cy - 18 * s - bob, 26 * s, 56 * s, 8 * s, dark);
+            G.Rect(cx - 30 * s, cy + 40 * s, 22 * s, 22 * s, dark);
+            G.Rect(cx + 8 * s, cy + 40 * s, 22 * s, 22 * s, dark);
+            G.Rect(cx - 16 * s, cy - 50 * s + bob * 0.3, 10 * s, 6 * s, 0xFFFFB04A);
+            G.Rect(cx + 6 * s, cy - 50 * s + bob * 0.3, 10 * s, 6 * s, 0xFFFFB04A);
+            G.Line(cx - 20 * s, cy - 6 * s, cx + 4 * s, cy + 18 * s, G.A(WwArt.Ink, 0.5), 2 * s);
+            G.Line(cx + 4 * s, cy + 18 * s, cx + 24 * s, cy + 4 * s, G.A(WwArt.Ink, 0.5), 2 * s);
+        } else if (shape == 3) {
+            // 幽魂：叠加光团 + 下摆波纹
+            G.Glow(cx, cy, 90 * s, body, 90);
+            WwArt.Ellipse(cx, cy - 16 * s + bob, 42 * s, 48 * s, G.A(body, 0.85));
+            for (int i = 0; i < 5; i = i + 1) {
+                double wx = cx - 36 * s + i * 18 * s;
+                double wy = cy + 26 * s + Math.Sin(t * 5 + i) * 6 * s;
+                G.Circle(wx, wy + bob, 11 * s, G.A(body, 0.7));
+            }
+            G.Circle(cx - 14 * s, cy - 24 * s + bob, 7 * s, WwArt.Ink);
+            G.Circle(cx + 14 * s, cy - 24 * s + bob, 7 * s, WwArt.Ink);
+            WwArt.Ellipse(cx, cy - 4 * s + bob, 9 * s, 6 * s, WwArt.Ink);
+        } else if (shape == 5) {
+            // 人形修士（劫修 / 剑修 / 守门人）
+            double sw = Math.Sin(t * 2.2) * 6 * s;
+            G.Glow(cx, cy, 80 * s, body, 50);
+            WwArt.Tri(cx - 18 * s, cy - 30 * s + bob, cx + 18 * s, cy - 30 * s + bob, cx - 34 * s, cy + 58 * s, dark);
+            WwArt.Tri(cx + 18 * s, cy - 30 * s + bob, cx + 34 * s, cy + 58 * s, cx - 34 * s, cy + 58 * s, dark);
+            WwArt.Tri(cx - 14 * s, cy - 28 * s + bob, cx + 14 * s, cy - 28 * s + bob, cx, cy + 40 * s, body);
+            G.RRect(cx - 22 * s, cy + 4 * s + bob, 44 * s, 6 * s, 3 * s, 0xFF2A1A12);
+            G.Circle(cx, cy - 44 * s + bob, 14 * s, 0xFFD8C0A0);
+            G.Circle(cx + 2 * s, cy - 52 * s + bob, 14 * s, 0xFF151A1D);
+            G.Rect(cx - 16 * s, cy - 46 * s + bob, 32 * s, 5 * s, G.A(body, 0.9));
+            G.Circle(cx - 6 * s, cy - 42 * s + bob, 2.2 * s, 0xFFFF5040);
+            double ex = cx - 70 * s; double ey = cy - 20 * s + sw;
+            G.Line(cx - 18 * s, cy - 4 * s + bob, ex, ey, 0xFFE6F4F2, 3.5 * s);
+            G.Line(cx - 18 * s, cy - 4 * s + bob, ex, ey, G.A(body, 0.8), 1.2 * s);
+            G.Glow(ex, ey, 20 * s, body, 120);
+        } else if (shape == 6) {
+            // 蛇蛟：一串渐细的圆节
+            for (int i = 9; i >= 0; i--) {
+                double u = i / 9.0;
+                double px = cx + 60 * s - u * 130 * s;
+                double py = cy + 30 * s + Math.Sin(t * 3 + u * 5) * 18 * s - u * 40 * s;
+                double r = (10 + u * 14) * s;
+                G.Circle(px, py + 3 * s, r, dark);
+                G.Circle(px, py, r * 0.92, body);
+                if (i % 2 == 0) { G.Circle(px, py - r * 0.3, r * 0.3, G.A(0xFFFFFFFF, 0.18)); }
+            }
+            double hx = cx - 70 * s; double hy = cy - 14 * s + Math.Sin(t * 3 + 5) * 18 * s;
+            WwArt.Ellipse(hx, hy, 26 * s, 18 * s, body);
+            WwArt.Tri(hx - 6 * s, hy - 14 * s, hx + 8 * s, hy - 12 * s, hx + 14 * s, hy - 34 * s, dark);
+            G.Circle(hx - 10 * s, hy - 4 * s, 4 * s, 0xFFFFE36A);
+            G.Line(hx - 26 * s, hy + 6 * s, hx - 40 * s, hy + 10 * s + Math.Sin(t * 12) * 4 * s, 0xFFE0645A, 2 * s);
+        } else {
+            // 飞禽
+            double flap = Math.Sin(t * 9) * 26 * s;
+            WwArt.Tri(cx - 10 * s, cy + bob, cx - 96 * s, cy - 30 * s - flap + bob, cx - 30 * s, cy + 20 * s + bob, dark);
+            WwArt.Tri(cx + 10 * s, cy + bob, cx + 96 * s, cy - 30 * s - flap + bob, cx + 30 * s, cy + 20 * s + bob, dark);
+            WwArt.Ellipse(cx, cy + 6 * s + bob, 26 * s, 34 * s, body);
+            G.Circle(cx, cy - 30 * s + bob, 16 * s, body);
+            WwArt.Tri(cx - 6 * s, cy - 28 * s + bob, cx + 6 * s, cy - 28 * s + bob, cx, cy - 12 * s + bob, 0xFFFFC94D);
+            G.Circle(cx - 7 * s, cy - 34 * s + bob, 3.5 * s, 0xFFFFF4D6);
+            G.Circle(cx + 7 * s, cy - 34 * s + bob, 3.5 * s, 0xFFFFF4D6);
+        }
+        if (boss) {
+            WwArt.Tri(cx - 22 * s, cy - 84 * s, cx + 22 * s, cy - 84 * s, cx, cy - 104 * s, 0xFFE0645A);
+            G.Circle(cx, cy - 92 * s, 4 * s, 0xFFFFE36A);
+        }
+    }
+
+    // 小人（历练场景中的修士侧身）
+    public static void Swordsman(double cx, double cy, double s, double t, double atk, int tier) {
+        int ac = WwArt.TierColor(tier);
+        double lunge = atk > 0 ? Math.Sin(atk / 0.25 * Math.PI) * 26 * s : 0;
+        cx = cx + lunge;
+        WwArt.Ellipse(cx, cy + 62 * s, 44 * s, 10 * s, 0x60000000);
+        G.Glow(cx, cy, 70 * s, ac, 50);
+        WwArt.Tri(cx - 16 * s, cy - 30 * s, cx + 16 * s, cy - 30 * s, cx - 30 * s, cy + 58 * s, 0xFF2E5C6B);
+        WwArt.Tri(cx + 16 * s, cy - 30 * s, cx + 30 * s, cy + 58 * s, cx - 30 * s, cy + 58 * s, 0xFF2E5C6B);
+        G.RRect(cx - 20 * s, cy + 4 * s, 40 * s, 6 * s, 3 * s, 0xFF9C7A3A);
+        G.Circle(cx + 2 * s, cy - 44 * s, 14 * s, 0xFFE8CBA8);
+        G.Circle(cx - 2 * s, cy - 52 * s, 14 * s, 0xFF151A1D);
+        G.Circle(cx - 4 * s, cy - 66 * s, 6 * s, 0xFF151A1D);
+        G.Circle(cx + 8 * s, cy - 44 * s, 2 * s, WwArt.Ink);
+        // 剑
+        double ang = atk > 0 ? -0.2 : -0.9 + Math.Sin(t * 2) * 0.05;
+        double hx = cx + 20 * s; double hy = cy - 6 * s;
+        double ex = hx + Math.Cos(ang) * 80 * s; double ey = hy + Math.Sin(ang) * 80 * s;
+        G.Line(hx, hy, ex, ey, 0xFFE6F4F2, 4 * s);
+        G.Line(hx, hy, ex, ey, G.A(ac, 0.8), 1.5 * s);
+        G.Circle(hx, hy, 5 * s, 0xFF9C7A3A);
+        if (atk > 0) { G.Glow(ex, ey, 30 * s, ac, 160); }
+    }
+
+    // ---- 药材与丹药图标 ----
+    public static void HerbIcon(int h, double cx, double cy, double s) {
+        int c = WwData.HerbColor[h];
+        int d = G.Lerp(c, 0xFF000000, 0.4);
+        G.Line(cx, cy + 16 * s, cx, cy - 6 * s, 0xFF4E7A3A, 2 * s);
+        if (h == 0) {
+            WwArt.Ellipse(cx - 8 * s, cy + 2 * s, 9 * s, 4 * s, d);
+            WwArt.Ellipse(cx + 8 * s, cy - 4 * s, 9 * s, 4 * s, c);
+            WwArt.Ellipse(cx - 6 * s, cy - 10 * s, 8 * s, 4 * s, c);
+            G.Circle(cx + 2 * s, cy - 14 * s, 3 * s, 0xFFFFF4D6);
+        } else if (h == 1) {
+            for (int i = 0; i < 5; i = i + 1) {
+                double a = i * Math.PI * 2 / 5 - Math.PI / 2;
+                G.Circle(cx + Math.Cos(a) * 7 * s, cy - 8 * s + Math.Sin(a) * 7 * s, 5.5 * s, c);
+            }
+            G.Circle(cx, cy - 8 * s, 4 * s, 0xFFFFE36A);
+        } else {
+            WwArt.Ellipse(cx, cy + 6 * s, 16 * s, 5 * s, 0xFF2E6A5A);
+            WwArt.Tri(cx - 12 * s, cy + 2 * s, cx - 2 * s, cy + 2 * s, cx - 10 * s, cy - 16 * s, c);
+            WwArt.Tri(cx + 12 * s, cy + 2 * s, cx + 2 * s, cy + 2 * s, cx + 10 * s, cy - 16 * s, c);
+            WwArt.Tri(cx - 6 * s, cy + 2 * s, cx + 6 * s, cy + 2 * s, cx, cy - 20 * s, G.Lerp(c, 0xFFFFFFFF, 0.4));
+        }
+    }
+    public static void PillIcon(int p, double cx, double cy, double s, double t) {
+        int c = WwData.PillColor[p];
+        G.Glow(cx, cy, 24 * s, c, (int)(70 + 40 * Math.Sin(t * 3 + p)));
+        G.Circle(cx + 1.5 * s, cy + 2 * s, 11 * s, 0x70000000);
+        G.Circle(cx, cy, 11 * s, G.Lerp(c, 0xFF000000, 0.25));
+        G.Circle(cx - 1 * s, cy - 1 * s, 9.5 * s, c);
+        G.Circle(cx - 4 * s, cy - 4 * s, 3.5 * s, 0xB0FFFFFF);
+    }
+    // 丹炉
+    public static void Furnace(double cx, double cy, double s, double t, double heat) {
+        G.Glow(cx, cy + 10 * s, (90 + 50 * heat) * s, 0xFFFF8A3D, (int)(50 + 150 * heat));
+        for (int i = 0; i < 5; i = i + 1) {
+            double fx = cx - 30 * s + i * 15 * s;
+            double fh = (18 + 10 * Math.Sin(t * 9 + i * 1.7) + 16 * heat) * s;
+            WwArt.Tri(fx - 8 * s, cy + 46 * s, fx + 8 * s, cy + 46 * s, fx, cy + 46 * s - fh, G.A(0xFFFFA040, 0.85));
+            WwArt.Tri(fx - 4 * s, cy + 46 * s, fx + 4 * s, cy + 46 * s, fx, cy + 46 * s - fh * 0.6, 0xFFFFE08A);
+        }
+        G.Rect(cx - 40 * s, cy + 30 * s, 8 * s, 24 * s, 0xFF4A3A2A);
+        G.Rect(cx + 32 * s, cy + 30 * s, 8 * s, 24 * s, 0xFF4A3A2A);
+        WwArt.Ellipse(cx, cy + 8 * s, 52 * s, 34 * s, 0xFF5A4630);
+        WwArt.Ellipse(cx, cy + 4 * s, 48 * s, 30 * s, 0xFF8A6A3E);
+        G.RRect(cx - 40 * s, cy - 30 * s, 80 * s, 12 * s, 5 * s, 0xFF6B5232);
+        WwArt.Ellipse(cx, cy - 34 * s, 30 * s, 10 * s, 0xFF8A6A3E);
+        G.Circle(cx, cy - 46 * s, 7 * s, 0xFFC9A44A);
+        G.Ring(cx, cy + 6 * s, 16 * s, 0xFFC9A44A, 2 * s);
+        G.TextC(cx, cy + 6 * s, Tr.T("art.015", "丹"), 0xFFFFE7A8, 16 * s, true);
+        G.Rect(cx - 64 * s, cy - 20 * s, 22 * s, 6 * s, 0xFF6B5232);
+        G.Rect(cx + 42 * s, cy - 20 * s, 22 * s, 6 * s, 0xFF6B5232);
+        // 青烟
+        for (int i = 0; i < 3; i = i + 1) {
+            double ph = (t * 0.4 + i / 3.0) % 1.0;
+            G.Circle(cx + Math.Sin(ph * 6 + i) * 10 * s, cy - 56 * s - ph * 60 * s, (6 + ph * 10) * s, G.A(0xFFCFE8E2, (1 - ph) * 0.35));
+        }
+    }
+
+    // 洞府五项图标
+    public static void UpIcon(int i, double cx, double cy, double s, double t) {
+        G.Circle(cx, cy, 24 * s, 0xFF0A1416);
+        G.Ring(cx, cy, 24 * s, 0xFF3C6A62, 1.5 * s);
+        if (i == 0) {
+            for (int k = 0; k < 3; k = k + 1) {
+                double a = t * 1.5 + k * 2.1;
+                G.Circle(cx + Math.Cos(a) * 10 * s, cy + Math.Sin(a) * 10 * s, 4 * s, WwArt.JadeHi);
+            }
+            G.Circle(cx, cy, 5 * s, 0xFFFFF4D6);
+        } else if (i == 1) {
+            G.Ring(cx, cy, 14 * s, 0xFF8FC8FF, 1.5 * s);
+            for (int k = 0; k < 6; k = k + 1) {
+                double a = k * Math.PI / 3 + t * 0.6;
+                G.Circle(cx + Math.Cos(a) * 14 * s, cy + Math.Sin(a) * 14 * s, 3 * s, 0xFF8FC8FF);
+            }
+            G.Glow(cx, cy, 14 * s, 0xFF8FC8FF, 160);
+        } else if (i == 2) {
+            G.Rect(cx - 15 * s, cy + 4 * s, 30 * s, 8 * s, 0xFF6B4A2E);
+            WwArt.HerbIcon(0, cx - 6 * s, cy - 4 * s, 0.6 * s);
+            WwArt.HerbIcon(1, cx + 8 * s, cy - 4 * s, 0.6 * s);
+        } else if (i == 3) {
+            G.Line(cx - 12 * s, cy + 12 * s, cx + 12 * s, cy - 12 * s, 0xFFE6F4F2, 3.5 * s);
+            G.Line(cx - 14 * s, cy + 6 * s, cx - 6 * s, cy + 14 * s, 0xFFC9A44A, 3 * s);
+        } else {
+            WwArt.Tri(cx - 8 * s, cy - 14 * s, cx + 8 * s, cy - 14 * s, cx - 16 * s, cy + 14 * s, 0xFF4F8FA8);
+            WwArt.Tri(cx + 8 * s, cy - 14 * s, cx + 16 * s, cy + 14 * s, cx - 16 * s, cy + 14 * s, 0xFF4F8FA8);
+            G.Line(cx - 12 * s, cy + 2 * s, cx + 12 * s, cy + 2 * s, 0xFFC9A44A, 2 * s);
+        }
+    }
+}

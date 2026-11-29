@@ -1,0 +1,233 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Kit;
+
+public class WwSigil {
+    public double x; public double y; public double life; public double dur; public int state; public double after; public int seed;
+}
+
+// 天劫小游戏：雷印在修士周围浮现，倒计时圈收拢前点中即可化解；否则天雷落下削减道基。
+public class WwTrib {
+    public int phase;             // 0 抉择 1 渡劫中 2 结果
+    public bool ascend;
+    public double shield; public double shieldMax; public double dmg;
+    public int total; public int spawned; public int resolved; public int hits;
+    public double timer; public double interval; public double warn;
+    public List<WwSigil> sig;
+    public bool survived; public double t; public double flash; public int lastSeed;
+    KRng rng;
+
+    public WwTrib() { this.sig = new List<WwSigil>(); this.rng = new KRng(99); }
+    public void Begin(WwApp a, bool asc) {
+        WwGame g = a.g;
+        this.phase = 0; this.ascend = asc; this.t = 0;
+        this.total = g.TribBolts(); this.spawned = 0; this.resolved = 0; this.hits = 0;
+        this.shieldMax = g.Shield(); this.shield = this.shieldMax; this.dmg = g.TribDmg();
+        int r = (g.stage + 1) / 4;
+        this.interval = Math.Max(0.55, 1.15 - 0.045 * r);
+        this.warn = Math.Max(0.8, 1.45 - 0.05 * r);
+        this.sig.Clear();
+        this.timer = 0.8;
+    }
+    public void Key(WwApp a) {
+        if (this.phase != 1) { return; }
+        // 空格：化解最接近落雷且已进入金色时机的雷印
+        WwSigil best = null;
+        for (int i = 0; i < this.sig.Count; i++) {
+            WwSigil s = this.sig[i];
+            if (s.state != 0) { continue; }
+            if (best == null || s.life / s.dur > best.life / best.dur) { best = s; }
+        }
+        if (best != null && best.life / best.dur >= 0.55) { this.Dispel(a, best); }
+        else if (best != null) { a.fx.Text(best.x, best.y - 40, Tr.T("mini.001", "时机未到"), 0xFFFF8A7A, 16); }
+    }
+    void Dispel(WwApp a, WwSigil s) {
+        s.state = 1; s.after = 0; this.resolved += 1;
+        a.fx.Burst(s.x, s.y, 26, 0xFFC8B8FF, 320, 3.5);
+        a.fx.Text(s.x, s.y - 36, Tr.T("mini.002", "化"), 0xFFFFF4FF, 26);
+        WwAudio.Bell();
+    }
+    public void Update(WwApp a, double dt) {
+        this.t += dt;
+        this.flash = Math.Max(0, this.flash - dt * 3);
+        if (this.phase != 1) { return; }
+        this.timer -= dt;
+        if (this.timer <= 0 && this.spawned < this.total) {
+            this.timer = this.interval * (0.8 + this.rng.Unit() * 0.4);
+            WwSigil s = new WwSigil();
+            bool last = this.spawned == this.total - 1;
+            double ang = this.rng.Unit() * Math.PI * 2;
+            double rad = last ? 0 : 150 + this.rng.Unit() * 120;
+            s.x = 640 + Math.Cos(ang) * rad * 1.25; s.y = 400 + Math.Sin(ang) * rad * 0.62 - (last ? 150 : 0);
+            if (s.y < 170) { s.y = 170 + this.rng.Unit() * 40; }
+            if (s.y > 560) { s.y = 560; }
+            s.dur = last ? this.warn * 1.3 : this.warn;
+            s.seed = this.rng.Next();
+            this.sig.Add(s);
+            this.spawned += 1;
+        }
+        for (int i = 0; i < this.sig.Count; i++) {
+            WwSigil s = this.sig[i];
+            if (s.state == 0) {
+                s.life += dt;
+                if (s.life >= s.dur) {
+                    s.state = 2; s.after = 0; this.resolved += 1; this.hits += 1;
+                    bool last = this.resolved == this.total;
+                    double d = last ? this.dmg * 1.8 : this.dmg;
+                    this.shield -= d;
+                    this.flash = 1; this.lastSeed = s.seed;
+                    a.fx.Shake(last ? 16 : 9);
+                    a.fx.Text(640, 330, WwL.Fmt(Tr.T("mini.003", "道基 -{0}"), WwData.N(d)), 0xFFFF7A6A, 24);
+                    WwAudio.Thunder();
+                }
+            } else { s.after += dt; }
+        }
+        for (int i = this.sig.Count - 1; i >= 0; i--) { if (this.sig[i].state != 0 && this.sig[i].after > 0.6) { this.sig.RemoveAt(i); } }
+        if (this.shield <= 0 || (this.resolved >= this.total && this.sig.Count == 0)) {
+            this.survived = this.shield > 0;
+            this.phase = 2; this.t = 0;
+            if (this.survived) { Sfx.Win(); a.Motes(640, 420, 50, 360, 0xFFC8B8FF); } else { Sfx.Lose(); }
+        }
+    }
+    public void Draw(WwApp a) {
+        WwGame g = a.g;
+        double storm = 1.0;
+        WwInk.Land(a.time, 0xFF8A6AB0, storm);
+        // 劫云旋涡
+        for (int i = 0; i < 7; i++) {
+            double an = a.time * 0.25 + i * 0.9;
+            G.Glow(640 + Math.Cos(an) * (180 + i * 40), 110 + Math.Sin(an) * 30, 200, 0xFF2A1A40, 220);
+        }
+        G.Glow(640, 90, 260, 0xFF6A4AA0, (int)(60 + 40 * Math.Sin(a.time * 3)));
+        if (this.rng.Range(100) < 3) { this.flash = Math.Max(this.flash, 0.3); }
+        // 孤峰
+        WwArt.Tri(420, 720, 860, 720, 640, 520, 0xFF0C0A12);
+        WwArt.Tri(470, 720, 820, 720, 640, 540, 0xFF16121E);
+        WwArt.Cultivator(640, 470, 0.85, a.time, 0.6, g.stage / 4, this.flash);
+        // 道基护罩
+        double sf = Math.Max(0, this.shield / this.shieldMax);
+        G.Ring(640, 450, 120, G.A(0xFFC8B8FF, 0.25 + 0.5 * sf), 3);
+        G.Glow(640, 450, 150, 0xFF9F8FFF, (int)(30 + 60 * sf));
+        // 落雷
+        for (int i = 0; i < this.sig.Count; i++) {
+            WwSigil s = this.sig[i];
+            if (s.state == 2 && s.after < 0.35) { WwInk.Bolt(s.x, -10, 640, 420, s.seed, 0xFFC8B8FF, 3.5); }
+        }
+        if (this.flash > 0) { G.Rect(-G.ox, -G.oy, G.stageW, G.stageH, G.A(0xFFE8E0FF, this.flash * 0.35)); }
+        // HUD
+        G.RGrad(-G.ox, 0, G.stageW, 70, 0, 0xE0100A18, 0x80100A18);
+        WwUi.TC(640, 24, this.ascend ? Tr.T("mini.004", "最终天劫 · 飞升") : WwL.Fmt(Tr.T("mini.005", "天劫 · {0} → {1}"), WwData.RealmName(g.stage), WwData.RealmName(g.stage + 1)), 0xFFE8D8FF, 22, true, 600);
+        WwUi.TL(330, 52, Tr.T("mini.006", "道基"), 0xFFC8B8FF, 14, true, 40);
+        WwArt.Bar(372, 44, 400, 14, sf, 0xFF6A5AC8, 0xFFC8B8FF);
+        WwUi.TL(782, 52, WwData.N(Math.Max(0, this.shield)) + " / " + WwData.N(this.shieldMax), 0xFFC8B8FF, 13, false, 140);
+        WwUi.TR(1250, 52, WwL.Fmt(Tr.T("mini.007", "天雷 {0} / {1}"), Convert.ToString(this.resolved), Convert.ToString(this.total)), 0xFFE8D8FF, 15, true, 200);
+        if (this.phase == 0) {
+            Ui.Dim(0.35);
+            WwArt.Panel(380, 190, 520, 330);
+            WwUi.TC(640, 230, this.ascend ? Tr.T("mini.008", "九天劫云压顶") : Tr.T("mini.009", "劫云汇聚"), WwArt.Gold, 28, true, 480);
+            WwArt.Wrap(420, 262, 440, WwL.Fmt(Tr.T("mini.010", "共 {0} 道天雷，每道削减道基 {1}（最后一道 ×1.8）。道基 {2}，归零即渡劫失败（灵气散去一半，道伤 5 分钟）。"), Convert.ToString(this.total), WwData.N(this.dmg), WwData.N(this.shieldMax)), WwArt.Paper, 15, 22);
+            WwArt.Wrap(420, 340, 440, Tr.T("mini.011", "亲渡：雷印浮现后，在金圈收拢前点击化解（空格可化解即将落下、已入金色时机的雷印）。硬抗：凭护体自动结算，约化解一半。"), WwArt.Dim, 13, 19);
+            if (WwUi.Btn(420, 430, 210, 58, Tr.T("mini.012", "亲渡天劫"), 0xFF6A4AA8, true, 20)) { this.phase = 1; this.t = 0; WwAudio.Thunder(); }
+            if (WwUi.Btn(650, 430, 210, 58, Tr.T("mini.013", "闭目硬抗"), 0xFF4A4F52, true, 18)) { g.AutoTrib(); this.phase = 0; }
+            return;
+        }
+        for (int i = 0; i < this.sig.Count; i++) {
+            WwSigil s = this.sig[i];
+            if (s.state != 0) { continue; }
+            double prog = s.life / s.dur;
+            bool golden = prog >= 0.55;
+            WwInk.Sigil(s.x, s.y, 30, prog, a.time, golden ? 0xFFFFE36A : 0xFFC8B8FF);
+            if (this.phase == 1 && Ui.Click(s.x - 40, s.y - 40, 80, 80)) { this.Dispel(a, s); }
+        }
+        if (this.phase == 1) {
+            WwUi.TC(640, 690, Tr.T("mini.014", "点击雷印化解天雷 · 空格化解即将落下的雷印"), 0xC0E8D8FF, 15, false, 1100);
+        } else {
+            Ui.Dim(0.4);
+            WwArt.Panel(420, 230, 440, 240);
+            WwUi.TC(640, 278, this.survived ? (this.ascend ? Tr.T("mini.015", "劫云散尽") : Tr.T("mini.016", "渡劫功成")) : Tr.T("mini.017", "道基崩碎"), this.survived ? WwArt.Gold : 0xFFFF8A7A, 32, true, 420);
+            WwUi.TC(640, 326, WwL.Fmt(Tr.T("mini.018", "化解 {0} 道 · 承受 {1} 道"), Convert.ToString(this.total - this.hits), Convert.ToString(this.hits)), WwArt.Paper, 16, false, 420);
+            WwUi.TC(640, 354, this.survived ? (this.hits == 0 ? Tr.T("mini.019", "道基无损，天劫无伤！") : WwL.Fmt(Tr.T("mini.020", "剩余道基 {0}"), WwData.Pct(sf))) : Tr.T("mini.021", "提升「灵台清明」「护身罡气」、宝印或服固元丹再来"), WwArt.Dim, 14, false, 420);
+            if (this.survived) { WwUi.SealStamp(800, 270, 60, this.t, -10, Tr.T("mini.022", "渡劫")); }
+            if (WwUi.Btn(560, 396, 160, 52, Tr.T("dlg.065", "继 续"), 0xFF2F8A74, this.t > 0.6, 18)) {
+                g.FinishTrib(this.survived, this.survived && this.hits == 0);
+                this.phase = 0;
+            }
+        }
+    }
+}
+
+// 炼丹控火小游戏：八息之内添柴，让火候停在随时间游走的金色区间里。
+public class WwAlch {
+    public bool active; public int pill; public double t; public double dur;
+    public double heat; public double inBand; public double center; public double band;
+    public int phase; public int quality; public double rt; public double sparks;
+
+    public void Start(WwApp a, int p) {
+        if (!a.g.CanCraft(p)) { return; }
+        this.active = true; this.pill = p; this.t = 0; this.dur = 8; this.heat = 0.3; this.inBand = 0;
+        this.band = a.g.AlchemyBand(); this.center = 0.55; this.phase = 0; this.rt = 0;
+        WwAudio.Fire();
+    }
+    public void Stoke(WwApp a) {
+        if (!this.active) { return; }
+        if (this.phase == 1) { if (this.rt > 0.8) { this.active = false; } return; }
+        this.heat = Math.Min(1.0, this.heat + 0.085);
+        this.sparks = 1;
+        a.fx.Burst(WwTabs.FurnX + 204, 560, 8, 0xFFFFA040, 200, 3);
+        WwAudio.Fire();
+    }
+    public double Score() { return this.t > 0 ? this.inBand / Math.Max(this.t, 0.001) : 0; }
+    public static int QualityOf(double sc) { return sc < 0.3 ? 0 : (sc < 0.5 ? 1 : (sc < 0.7 ? 2 : (sc < 0.86 ? 3 : 4))); }
+    public void Update(WwApp a, double dt) {
+        if (!this.active) { return; }
+        this.sparks = Math.Max(0, this.sparks - dt * 3);
+        if (this.phase == 1) { this.rt += dt; if (this.rt > 3.5) { this.active = false; } return; }
+        this.t += dt;
+        this.heat = Math.Max(0, this.heat - dt * (0.13 + 0.05 * Math.Sin(this.t * 1.7)));
+        this.center = 0.55 + 0.2 * Math.Sin(this.t * 0.9) + 0.07 * Math.Sin(this.t * 2.3 + 1);
+        if (Math.Abs(this.heat - this.center) <= this.band / 2) { this.inBand += dt; }
+        if (this.t >= this.dur) {
+            double sc = this.inBand / this.dur;
+            this.quality = WwAlch.QualityOf(sc);
+            this.phase = 1; this.rt = 0;
+            a.g.Craft(this.pill, this.quality);
+        }
+    }
+    public void Draw(WwApp a) {
+        double cx = 600; double cy = 430;
+        G.RGrad(WwTabs.X0, WwTabs.Y0, WwTabs.X1 - WwTabs.X0, WwTabs.Y1 - WwTabs.Y0, 12, 0xFF1A1410, 0xFF0A0806);
+        WwUi.TC(684, WwTabs.Y0 + 26, WwL.Fmt(Tr.T("mini.023", "亲自控火 · {0}"), WwL.Pill(this.pill)), WwData.PillColor[this.pill], 22, true, 560);
+        double hb = this.phase == 0 ? this.heat : 0.3;
+        WwArt.Furnace(cx, cy, 1.55, a.time, hb + this.sparks * 0.3);
+        // 火候刻度
+        double gx = 860; double gy0 = 200; double gh = 380;
+        G.RRect(gx - 22, gy0 - 10, 44, gh + 20, 22, 0xFF0A0806);
+        G.VGrad(gx - 14, gy0, 28, gh, 0xFFFF4A2A, 0xFF3A1A10);
+        double bc = gy0 + (1 - this.center) * gh; double bh = this.band * gh;
+        G.RRect(gx - 20, bc - bh / 2, 40, bh, 6, G.A(WwArt.Gold, 0.35));
+        G.RStroke(gx - 20, bc - bh / 2, 40, bh, 6, WwArt.Gold, 2);
+        double hy = gy0 + (1 - this.heat) * gh;
+        bool inb = Math.Abs(this.heat - this.center) <= this.band / 2;
+        G.Rect(gx - 30, hy - 2, 60, 4, inb ? 0xFFFFF4C0 : 0xFFFF6A4A);
+        WwArt.Tri(gx - 38, hy - 8, gx - 38, hy + 8, gx - 26, hy, inb ? 0xFFFFF4C0 : 0xFFFF6A4A);
+        WwUi.TC(gx, gy0 - 26, Tr.T("mini.024", "火候"), WwArt.Paper, 14, true, 90);
+        // 进度
+        double fr = Math.Min(1, this.t / this.dur);
+        WwArt.Bar(WwTabs.X0 + 40, WwTabs.Y0 + 56, 360, 12, fr, 0xFFB0542E, 0xFFFFC080);
+        WwUi.TL(WwTabs.X0 + 410, WwTabs.Y0 + 62, WwL.Fmt(Tr.T("mini.025", "{0} 息"), WwData.Dec(Math.Max(0, this.dur - this.t))), WwArt.Paper, 14, true, 120);
+        string[] qn = new string[] { Tr.T("mini.026", "废丹"), Tr.T("mini.027", "下品 ×1"), Tr.T("mini.028", "中品 ×2"), Tr.T("mini.029", "上品 ×3"), Tr.T("mini.030", "极品 ×4") };
+        int pq = WwAlch.QualityOf(this.Score());
+        WwUi.TL(WwTabs.X0 + 40, WwTabs.Y0 + 92, WwL.Fmt(Tr.T("mini.031", "在区间内 {0} · 预计 {1}"), WwData.Pct(this.Score()), qn[pq]), pq >= 3 ? WwArt.Gold : WwArt.Paper, 15, true, 420);
+        if (this.phase == 0) {
+            WwUi.TC(cx, WwTabs.Y1 - 40, Tr.T("mini.032", "点击丹炉或按空格添柴，让火候停在金色区间"), 0xC0FFE0B0, 15, false, 440);
+            if (Ui.Click(WwTabs.X0, WwTabs.Y0 + 100, WwTabs.X1 - WwTabs.X0, WwTabs.Y1 - WwTabs.Y0 - 100)) { this.Stoke(a); }
+        } else {
+            G.Rect(WwTabs.X0, WwTabs.Y0, WwTabs.X1 - WwTabs.X0, WwTabs.Y1 - WwTabs.Y0, G.A(0xFF000000, Math.Min(0.55, this.rt)));
+            WwUi.TC(684, 360, this.quality == 0 ? Tr.T("mini.033", "炸炉成灰") : WwL.Fmt(Tr.T("mini.034", "丹成 · {0}"), qn[this.quality]), this.quality >= 3 ? WwArt.Gold : (this.quality == 0 ? 0xFFFF8A7A : WwArt.Paper), 40, true, 600);
+            WwUi.TC(684, 410, this.quality >= 4 ? Tr.T("mini.035", "丹香满室，霞光透炉！") : (this.quality == 0 ? Tr.T("mini.036", "火候不足三成。添柴要勤，紧盯金色区间。") : Tr.T("mini.037", "在区间内越久，成丹越多。")), WwArt.Dim, 15, false, 600);
+            if (this.quality >= 3) { WwUi.SealStamp(860, 330, 64, this.rt, -10, this.quality >= 4 ? Tr.T("mini.038", "极品") : Tr.T("mini.039", "上品")); }
+            if (Ui.Click(WwTabs.X0, WwTabs.Y0, WwTabs.X1 - WwTabs.X0, WwTabs.Y1 - WwTabs.Y0) && this.rt > 0.8) { this.active = false; }
+        }
+    }
+}

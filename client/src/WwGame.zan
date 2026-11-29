@@ -1,0 +1,913 @@
+using System;
+using System.Collections.Generic;
+using Kit;
+
+// 云阶问道 —— 规则层核心（与绘制无关；App 每帧调用 Tick，并消费 events 播放反馈）。
+public class WwEvent {
+    public int kind;
+    public double v;
+    public string s;
+}
+
+public class WwItem {
+    public int slot; public int tier; public int quality; public int refine;
+    public int affix; public double affixVal;
+    public string Name() { return Tr.F("item.name", "{0}{1}", WwL.Tier(this.tier), WwL.Slot(this.slot)); }
+    public string FullName() { return Tr.F("item.full", "{0}·{1}", WwL.Quality(this.quality), this.Name()) + (this.refine > 0 ? " +" + Convert.ToString(this.refine) : ""); }
+    public double Main() { return WwData.MainPct(this.tier) * WwData.QualityMul[this.quality] * (1.0 + 0.12 * this.refine); }
+    public double Score() { return this.Main() * (1 + this.tier * 0.1) + this.affixVal; }
+}
+
+public class WwDisciple {
+    public string name; public int stars; public int root; public int level; public double exp;
+    public int assign;          // -1 空闲；0..7 洞府建筑；100+m 任务
+    public double injured;
+    public double Power() { return this.stars * 10.0 * (1.0 + 0.18 * (this.level - 1)); }
+    public double ExpNeed() { return Math.Floor(20.0 * Math.Pow(this.level, 1.5)); }
+    // 显示名：存档里存中文原名，按字查表转成当前语言（如 "Yun Ruochen"）
+    public string Disp() {
+        List<string> cs = Txt.Chars(this.name);
+        if (cs.Count == 0) { return this.name; }
+        int si = WwDisciple.Find(WwData.Surname, cs[0]);
+        if (si < 0) { return this.name; }
+        string gv = "";
+        for (int k = 1; k < cs.Count; k++) {
+            int gi = WwDisciple.Find(WwData.Given, cs[k]);
+            if (gi < 0) { return this.name; }
+            gv = gv + (k == 1 ? WwL.Given(gi) : WwL.Given2(gi));
+        }
+        return Tr.F("name.fmt", "{0}{1}", WwL.Surname(si), gv);
+    }
+    static int Find(string[] a, string c) { for (int i = 0; i < a.Length; i++) { if (a[i] == c) { return i; } } return -1; }
+}
+
+public class WwMission {
+    public int name; public int tier; public double dur; public double left; public double req;
+    public double stones; public int mat; public int matN; public int herb; public int herbN; public int rep;
+    public bool running; public List<int> team; public int id;
+}
+
+public class WwBattle {
+    public int ctx;            // 0 挂机清剿 1 探索 2 秘境
+    public int zone; public int kind; public int foe;
+    public double foeHp; public double foeMax; public double foeAtk;
+    public double atkT; public double foeT; public int hits; public int foeHits; public double healCd;
+    public bool active; public double hitAnim; public double foeHitAnim; public double heavyWarn;
+}
+
+public class WwNode {
+    public int row; public int col; public int cols; public int type;   // 0 起点 1 斗 2 奇 3 宝 4 憩 5 精 6 王
+    public List<int> links; public bool visited;
+}
+
+public class WwGame {
+    public const int EClick = 1; public const int EBreak = 2; public const int EBreakFail = 3; public const int EHit = 4;
+    public const int EFoeHit = 5; public const int EWin = 6; public const int ELose = 7; public const int EQuest = 8;
+    public const int ECraft = 9; public const int EUpgrade = 10; public const int EToast = 11; public const int EBossWin = 12;
+    public const int ERebirth = 13; public const int EHerb = 14; public const int EPill = 15; public const int EAch = 16;
+    public const int EItem = 17; public const int ERefine = 18; public const int EMission = 19; public const int EDaily = 20;
+    public const int EHeal = 21; public const int EExpEnd = 22; public const int EFloor = 23; public const int ERecruit = 24;
+    public const int ETrib = 25; public const int ETech = 26; public const int EAscend = 27; public const int ESword = 28;
+
+    // ======== 本世（轮回清零） ========
+    public int stage; public double qi; public double stones; public double hp;
+    public int[] tech; public int techPts; public int[] bld;
+    public int[] herbs; public int[] mats; public int[] pills;
+    public List<WwItem> bag; public WwItem[] eq;
+    public double rageT; public double wealthT; public double injuryT;
+    public int breakPills; public int shieldPill; public int marrow;
+    public int root; public int rootGrade;
+    public int zone; public bool farming; public bool bossFight; public int[] kills; public double restT;
+    public double fieldT; public double mineT; public double autoT; public int autoPill;
+    public double lifeTime;
+    // ======== 永久 ========
+    public int dao; public int[] talent; public int rebirths; public int maxStage; public int zoneOpen;
+    public double[] st; public int[] ach; public int[] cleared;
+    public int[] foeSeen; public int[] herbSeen; public int[] pillSeen; public int[] itemSeen; public int[] evSeen; public int[] recipe;
+    public List<WwDisciple> disc;
+    public List<WwMission> miss; public int rep;
+    public int quest; public double playTime;
+    public int tokens; public double tokenT; public int keys; public int[] secretBest;
+    public int day; public int streak; public int[] dailyId; public double[] dailyBase; public int[] dailyDone; public int dailyChest;
+    public bool ascended; public int dayOverride;
+    public int[] rootOffer; public int[] rootOfferGrade; public bool needRoot;
+    // ======== 运行态（不存档） ========
+    public WwBattle battle;
+    public bool expActive; public int expZone; public List<WwNode> nodes; public int expCur; public int expPhase; public int expEvent;
+    public double expStones; public int[] expHerbs; public int[] expMats; public List<WwItem> expItems; public string expResult; public bool expCleared;
+    public bool secActive; public int secKind; public int secFloor; public bool secAuto; public double secWait; public double secStones; public int secMod;
+    public bool tribActive; public bool tribAscend; public int expBonus; public int missSeq;
+    public List<WwEvent> events; public List<string> log; public List<int> logCol;
+    public KRng rng;
+    double achT;
+
+    public WwGame(int seed) {
+        this.rng = new KRng(seed);
+        this.events = new List<WwEvent>();
+        this.log = new List<string>(); this.logCol = new List<int>();
+        this.battle = new WwBattle();
+        this.dayOverride = -1;
+        this.ResetAll();
+    }
+
+    public void ResetAll() {
+        this.dao = 0; this.talent = new int[15]; this.rebirths = 0; this.maxStage = 0; this.zoneOpen = 1;
+        this.st = new double[WwData.SStat]; this.ach = new int[WwData.Ach.Length]; this.cleared = new int[10];
+        this.foeSeen = new int[50]; this.herbSeen = new int[6]; this.pillSeen = new int[8]; this.itemSeen = new int[32]; this.evSeen = new int[20];
+        this.recipe = new int[8];
+        this.disc = new List<WwDisciple>(); this.miss = new List<WwMission>(); this.rep = 0;
+        this.quest = 0; this.playTime = 0; this.tokens = 3; this.tokenT = 0; this.keys = 3; this.secretBest = new int[3];
+        this.day = -1; this.streak = 0; this.dailyId = new int[4]; this.dailyBase = new double[4]; this.dailyDone = new int[4]; this.dailyChest = 0;
+        this.ascended = false;
+        this.ResetLife();
+        this.root = 2; this.rootGrade = 1;
+    }
+
+    public void ResetLife() {
+        this.stage = 0; this.qi = 0; this.stones = 0;
+        this.tech = new int[18]; this.techPts = 0; this.bld = new int[8];
+        this.herbs = new int[6]; this.mats = new int[4]; this.pills = new int[8];
+        this.bag = new List<WwItem>(); this.eq = new WwItem[4];
+        this.rageT = 0; this.wealthT = 0; this.injuryT = 0; this.breakPills = 0; this.shieldPill = 0; this.marrow = 0;
+        this.zone = 0; this.farming = false; this.bossFight = false; this.kills = new int[10]; this.restT = 0;
+        this.fieldT = 0; this.mineT = 0; this.autoT = 0; this.autoPill = -1; this.lifeTime = 0;
+        this.battle = new WwBattle();
+        this.expActive = false; this.secActive = false; this.tribActive = false;
+        this.hp = this.MaxHp();
+    }
+
+    // ================= 派生数值 =================
+    public double TechSum(int type) {
+        double s = 0;
+        for (int i = 0; i < 18; i++) { if (WwData.TechType[i] == type) { s += WwData.TechVal[i] * this.tech[i]; } }
+        return s;
+    }
+    public double ItemSum(int affix) {
+        double s = 0;
+        for (int i = 0; i < 4; i++) {
+            WwItem it = this.eq[i];
+            if (it == null) { continue; }
+            double m = it.Main();
+            if (affix == 1 && it.slot == 0) { s += m; }
+            if (affix == 2 && it.slot == 1) { s += m; }
+            if (affix == 8 && it.slot == 1) { s += 2 + it.tier * 1.5; }
+            if (affix == 0 && it.slot == 2) { s += m * 0.8; }
+            if (it.slot == 3) {
+                if (affix == 0 || affix == 1 || affix == 2) { s += m * 0.4; }
+                if (affix == 9) { s += 10 + 5 * it.tier; }
+            }
+            if (it.affix == affix) { s += it.affixVal; }
+        }
+        return s;
+    }
+    public double RootMul(int r, bool main) {
+        if (this.root != r) { return 1.0; }
+        double p = WwData.RootPct(this.rootGrade);
+        return 1.0 + (main ? p : p * 0.5);
+    }
+    public double AchMul() { int n = 0; for (int i = 0; i < this.ach.Length; i++) { n += this.ach[i]; } return 1.0 + 0.02 * n; }
+    public int AchCount() { int n = 0; for (int i = 0; i < this.ach.Length; i++) { n += this.ach[i]; } return n; }
+    public double DiscBonus(int b) {
+        for (int i = 0; i < this.disc.Count; i++) {
+            WwDisciple d = this.disc[i];
+            if (d.assign == b && d.injured <= 0) { return 1.0 + 0.06 * d.stars * (1.0 + 0.05 * d.level); }
+        }
+        return 1.0;
+    }
+    public WwDisciple DiscAt(int b) {
+        for (int i = 0; i < this.disc.Count; i++) { if (this.disc[i].assign == b) { return this.disc[i]; } }
+        return null;
+    }
+    public double QiMul() {
+        double m = (1.0 + this.TechSum(WwData.TQi) / 100.0) * Math.Pow(1.3, this.tech[5]);
+        m = m * (1.0 + 0.25 * this.bld[0] * this.DiscBonus(0)) * (1.0 + this.ItemSum(0) / 100.0);
+        m = m * Math.Pow(1.3, this.talent[0]) * this.RootMul(2, true) * this.AchMul() * (1.0 + 0.03 * this.marrow);
+        if (this.injuryT > 0) { m = m * 0.7; }
+        return m;
+    }
+    public double QiCap() { return WwData.QiCap(this.stage); }
+    public double QiRate() { return WwData.BaseQi(this.stage) * this.QiMul(); }
+    public double ClickGain() {
+        return (2.0 + this.QiRate() * 1.0) * (1.0 + this.TechSum(WwData.TClick) / 100.0) * Math.Pow(1.5, this.talent[2]) * this.RootMul(2, false);
+    }
+    public double Atk() {
+        double m = (1.0 + (this.TechSum(WwData.TAtk) + this.ItemSum(1)) / 100.0) * Math.Pow(1.3, this.tech[11]) * Math.Pow(1.25, this.talent[5]);
+        m = m * this.RootMul(0, true) * (1.0 + 0.03 * this.marrow) * (this.rageT > 0 ? 1.4 : 1.0);
+        return WwData.BaseAtk(this.stage) * m;
+    }
+    public double MaxHp() {
+        double m = (1.0 + (this.TechSum(WwData.THp) + this.ItemSum(2)) / 100.0) * Math.Pow(1.3, this.tech[17]) * Math.Pow(1.25, this.talent[6]);
+        m = m * this.RootMul(4, true) * this.RootMul(1, false) * (1.0 + 0.03 * this.marrow);
+        return WwData.BaseHp(this.stage) * m;
+    }
+    public double Def() {
+        double d = this.TechSum(WwData.TDef) + this.tech[16] * 2 + this.ItemSum(8) + this.bld[7] * 2 + (this.root == 4 ? 6 : 0);
+        d = d / 100.0;
+        return d > 0.75 ? 0.75 : d;
+    }
+    public double Crit() { double c = 0.05 + (this.TechSum(WwData.TCrit) + this.ItemSum(3)) / 100.0 + (this.root == 0 ? 0.05 : 0); return c > 0.8 ? 0.8 : c; }
+    public double CritDmg() { return 1.5 + (this.TechSum(WwData.TCritDmg) + this.ItemSum(4)) / 100.0; }
+    public double Steal() { return (this.TechSum(WwData.TSteal) + this.ItemSum(5)) / 100.0; }
+    public double StoneMul() {
+        return (1.0 + this.ItemSum(6) / 100.0) * Math.Pow(1.3, this.talent[10]) * (this.wealthT > 0 ? 1.6 : 1.0) * this.RootMul(3, false);
+    }
+    public double HerbMul() { return (1.0 + (this.TechSum(WwData.THerb) + this.ItemSum(7)) / 100.0) * Math.Pow(1.25, this.talent[11]) * this.RootMul(1, true); }
+    public double Shield() {
+        double s = 100.0 * (1.0 + (this.TechSum(WwData.TShield) + this.tech[16] * 10 + this.ItemSum(9)) / 100.0);
+        if (this.shieldPill > 0) { s = s * 1.4; }
+        return s;
+    }
+    public double Power() { return Math.Floor(this.Atk() * (1 + this.Crit() * (this.CritDmg() - 1)) * 5 + this.MaxHp() / (1 - this.Def()) * 0.5); }
+    public double FoePower(int z, int kind) { return Math.Floor(WwData.FoeAtk(z, kind) * 5 + WwData.FoeHp(z, kind) * 0.5); }
+    public double OfflineCapH() { return 8.0 + this.bld[7] + 2.0 * this.talent[12]; }
+    public int TokenMax() { return 5 + this.talent[7]; }
+    public double TokenRegen() { return 600.0 * (1.0 - 0.1 * this.talent[7]); }
+    public int KeyMax() { return 3 + this.talent[9]; }
+    public int SectRank() { int r = 0; for (int i = 0; i < WwData.RankRep.Length; i++) { if (this.rep >= WwData.RankRep[i]) { r = i; } } return r; }
+    public int DiscCap() { return 2 + this.SectRank() + this.talent[13]; }
+    public double AlchemyBand() {
+        double w = 0.17 + 0.012 * this.bld[3] + 0.006 * this.tech[15] + (this.root == 3 ? 0.04 + 0.03 * this.rootGrade : 0);
+        return w > 0.36 ? 0.36 : w;
+    }
+    public bool RecipeOk(int p) { return this.recipe[p] > 0 || this.bld[3] >= WwData.RecipeLv[p]; }
+    public double BldCost(int i) { return WwData.BldCost(i, this.bld[i]); }
+    public bool BldOpen(int i) { return this.stage >= WwData.BldStage[i] || this.rebirths > 0 && WwData.BldStage[i] <= 4; }
+    public int CodexCount() {
+        int n = 0;
+        for (int i = 0; i < 50; i++) { n += this.foeSeen[i]; }
+        for (int i = 0; i < 6; i++) { n += this.herbSeen[i]; }
+        for (int i = 0; i < 8; i++) { n += this.pillSeen[i]; }
+        for (int i = 0; i < 32; i++) { n += this.itemSeen[i]; }
+        for (int i = 0; i < 20; i++) { n += this.evSeen[i]; }
+        return n;
+    }
+    public const int CodexTotal = 116;
+
+    // ================= 事件与日志 =================
+    public void Ev(int kind, double v, string s) {
+        WwEvent e = new WwEvent();
+        e.kind = kind; e.v = v; e.s = s;
+        this.events.Add(e);
+        if (this.events.Count > 400) { this.events.RemoveAt(0); }
+    }
+    public void Log(string s, int col) {
+        this.log.Add(s); this.logCol.Add(col);
+        while (this.log.Count > 50) { this.log.RemoveAt(0); this.logCol.RemoveAt(0); }
+    }
+    public void Toast(string s) { this.Ev(EToast, 0, s); }
+    public void AddStones(double v) { this.stones += v; this.st[WwData.SStones] += v; }
+
+    // ================= 修炼 =================
+    public void Click() {
+        double g = this.ClickGain();
+        this.qi = Math.Min(this.QiCap(), this.qi + g);
+        this.st[WwData.SClicks] += 1;
+        this.Ev(EClick, g, null);
+    }
+    public bool CanBreak() { return this.qi >= this.QiCap() && !this.tribActive; }
+    public double BreakChance() {
+        if (!WwData.IsGate(this.stage)) { return 1.0; }
+        double c = WwData.GateChance(this.stage) + this.TechSum(WwData.TBreak) / 100.0 + 0.15 * this.breakPills + 0.03 * this.talent[3];
+        return c > 0.98 ? 0.98 : c;
+    }
+    // 0 不可 1 成功 2 失败 3 进入天劫
+    public int Break() {
+        if (!this.CanBreak()) { return 0; }
+        if (this.stage >= WwData.MaxStage) {
+            this.tribActive = true; this.tribAscend = true;
+            this.Ev(ETrib, 1, null);
+            return 3;
+        }
+        bool gate = WwData.IsGate(this.stage);
+        if (gate && this.rng.Unit() >= this.BreakChance()) {
+            this.qi = this.qi * 0.75;
+            this.breakPills = 0;
+            this.injuryT = 90;
+            this.st[WwData.SFail] += 1;
+            this.Log(Tr.T("log.001", "心魔反噬，突破失败：灵气散去两成半，道伤 90 秒。"), 0xFFFF8A7A);
+            this.Ev(EBreakFail, 0, "mind");
+            return 2;
+        }
+        if (WwData.HasTrib(this.stage)) {
+            this.breakPills = 0;
+            this.tribActive = true; this.tribAscend = false;
+            this.Log(Tr.T("log.002", "心魔关已过，天边劫云汇聚……"), 0xFFC8B8FF);
+            this.Ev(ETrib, 0, null);
+            return 3;
+        }
+        this.StageUp(gate);
+        return 1;
+    }
+    void StageUp(bool gate) {
+        this.stage += 1;
+        this.qi = 0;
+        if (gate) { this.breakPills = 0; }
+        this.techPts += gate ? 3 : 1;
+        if (this.stage > this.maxStage) { this.maxStage = this.stage; }
+        this.st[WwData.SMaxStage] = this.maxStage;
+        this.st[WwData.SBreaks] += 1;
+        this.hp = this.MaxHp();
+        this.Log(WwL.Fmt(Tr.T("log.003", "突破成功，晋入{0}！功法点 +{1}"), WwData.RealmName(this.stage), (gate ? "3" : "1")), 0xFFFFD36A);
+        this.Ev(EBreak, gate ? 1 : 0, WwData.RealmName(this.stage));
+    }
+    public int TribBolts() { return this.tribAscend ? 24 : WwData.TribBolts(this.stage); }
+    public double TribDmg() { int r = (this.stage + 1) / 4; return 100.0 * (0.16 + 0.012 * r) * (this.tribAscend ? 1.15 : 1.0); }
+    // 天劫结算（小游戏或自动）；left = 剩余道基
+    public void FinishTrib(bool survived, bool perfect) {
+        if (!this.tribActive) { return; }
+        this.tribActive = false;
+        this.shieldPill = 0;
+        if (!survived) {
+            this.qi = this.qi * 0.5;
+            this.injuryT = 300;
+            this.st[WwData.SFail] += 1;
+            this.Log(Tr.T("log.004", "道基崩碎，渡劫失败：灵气散去一半，道伤 5 分钟。"), 0xFFFF8A7A);
+            this.Ev(EBreakFail, 0, "trib");
+            return;
+        }
+        if (perfect) { this.st[WwData.STribPerfect] += 1; }
+        if (this.tribAscend) {
+            this.ascended = true;
+            this.st[WwData.SAscend] = 1;
+            this.qi = 0;
+            this.Log(Tr.T("log.005", "九天劫云散尽，霞光万道——你白日飞升！"), 0xFFFFF4C0);
+            this.Ev(EAscend, 0, null);
+            return;
+        }
+        this.StageUp(true);
+    }
+    // 自动硬抗：每道雷 52% 被护体化去
+    public void AutoTrib() {
+        double sh = this.Shield();
+        int n = this.TribBolts();
+        double d = this.TribDmg();
+        bool perfect = true;
+        for (int i = 0; i < n; i++) {
+            double dm = i == n - 1 ? d * 1.8 : d;
+            if (this.rng.Unit() > 0.52) { sh -= dm; perfect = false; }
+        }
+        this.FinishTrib(sh > 0, false);
+    }
+
+    // ================= 功法 =================
+    public bool TechAvail(int i) {
+        if (this.stage < WwData.TechStage[i]) { return false; }
+        int p = WwData.TechPre[i];
+        return p < 0 || this.tech[p] > 0;
+    }
+    public bool LearnTech(int i) {
+        if (!this.TechAvail(i) || this.tech[i] >= WwData.TechMax[i]) { return false; }
+        int c = WwData.TechCost(this.tech[i]);
+        if (this.techPts < c) { return false; }
+        this.techPts -= c;
+        this.tech[i] += 1;
+        this.st[WwData.STechLv] += 1;
+        this.Log(WwL.Fmt(Tr.T("log.006", "修习{0}，至第 {1} 重"), WwL.Tech(i), Convert.ToString(this.tech[i])), 0xFFBFE6FF);
+        this.Ev(ETech, i, null);
+        this.hp = Math.Min(this.hp, this.MaxHp());
+        return true;
+    }
+    public double RespecCost() { return Math.Floor(200 * Math.Pow(1.7, this.stage / 2)); }
+    public bool Respec() {
+        double c = this.RespecCost();
+        if (this.stones < c) { return false; }
+        int back = 0;
+        for (int i = 0; i < 18; i++) { for (int l = 0; l < this.tech[i]; l++) { back += WwData.TechCost(l); } this.tech[i] = 0; }
+        this.stones -= c;
+        this.techPts += back;
+        this.Log(WwL.Fmt(Tr.T("log.007", "散功重修，返还功法点 {0}"), Convert.ToString(back)), 0xFFBFE6FF);
+        return true;
+    }
+
+    // ================= 洞府 =================
+    public bool Upgrade(int i) {
+        if (!this.BldOpen(i) || this.bld[i] >= WwData.BldMax[i]) { return false; }
+        double c = this.BldCost(i);
+        if (this.stones < c) { return false; }
+        this.stones -= c;
+        this.bld[i] += 1;
+        if (i == 5) { this.techPts += 1; }
+        this.st[WwData.SUpgrades] += 1;
+        this.Log(WwL.Fmt(Tr.T("log.008", "{0} 修缮至 {1} 级"), WwL.Bld(i), Convert.ToString(this.bld[i])), 0xFFBFE6FF);
+        this.Ev(EUpgrade, i, null);
+        return true;
+    }
+
+    // ================= 丹药 =================
+    public bool CanCraft(int p) {
+        if (!this.RecipeOk(p)) { return false; }
+        for (int h = 0; h < 6; h++) { if (this.herbs[h] < WwData.Recipe[p * 6 + h]) { return false; } }
+        return true;
+    }
+    // quality: 0 废丹 1 下品 2 中品 3 上品 4 极品（产出 = quality 枚）
+    public bool Craft(int p, int quality) {
+        if (!this.CanCraft(p)) { return false; }
+        for (int h = 0; h < 6; h++) { this.herbs[h] -= WwData.Recipe[p * 6 + h]; }
+        this.st[WwData.SCrafts] += 1;
+        if (quality <= 0) {
+            this.Log(WwL.Fmt(Tr.T("log.009", "火候失控，一炉{0}化作焦炭。"), WwL.Pill(p)), 0xFFFF8A7A);
+            this.Ev(ECraft, p, "0");
+            return true;
+        }
+        this.pills[p] += quality;
+        this.pillSeen[p] = 1;
+        if (quality >= 4) { this.st[WwData.SPerfect] += 1; }
+        string[] qn = new string[] { "", Tr.T("log.010", "下品"), Tr.T("log.011", "中品"), Tr.T("mini.039", "上品"), Tr.T("mini.038", "极品") };
+        this.Log(WwL.Fmt(Tr.T("log.012", "丹成！{0}{1} ×{2}"), qn[quality], WwL.Pill(p), Convert.ToString(quality)), WwData.PillColor[p]);
+        this.Ev(ECraft, p, Convert.ToString(quality));
+        return true;
+    }
+    public int QuickQuality() {
+        int r = this.rng.Range(100);
+        int bonus = this.root == 3 ? 15 : 0;
+        if (r < 8 + bonus / 2) { return 3; }
+        if (r < 40 + bonus) { return 2; }
+        return 1;
+    }
+    public bool UsePill(int p) {
+        if (this.pills[p] <= 0) { return false; }
+        if (p == 0) {
+            if (this.qi >= this.QiCap()) { this.Toast(Tr.T("log.013", "灵气已满，先去突破吧")); return false; }
+            this.qi = Math.Min(this.QiCap(), this.qi + this.QiRate() * 240);
+        } else if (p == 1) {
+            if (this.hp >= this.MaxHp()) { this.Toast(Tr.T("log.014", "气血充盈，无需服用")); return false; }
+            this.hp = Math.Min(this.MaxHp(), this.hp + this.MaxHp() * 0.6);
+        } else if (p == 2) {
+            if (this.breakPills >= 2) { this.Toast(Tr.T("log.015", "药力已满（最多两枚）")); return false; }
+            this.breakPills += 1;
+        } else if (p == 3) {
+            if (this.shieldPill >= 1) { this.Toast(Tr.T("log.016", "固元丹药力尚在")); return false; }
+            this.shieldPill = 1;
+        } else if (p == 4) { this.rageT = Math.Min(3600, this.rageT + 600); }
+        else if (p == 5) { this.wealthT = Math.Min(3600, this.wealthT + 600); }
+        else if (p == 6) { this.techPts += 1; }
+        else {
+            if (this.marrow >= 10) { this.Toast(Tr.T("log.017", "本世洗髓已至极限")); return false; }
+            this.marrow += 1;
+        }
+        this.pills[p] -= 1;
+        this.Ev(EPill, p, null);
+        return true;
+    }
+
+    // ================= 法宝 =================
+    public int ForgeCap() { int a = this.bld[4] - 1; int b = this.stage / 5; int c = a < b ? a : b; return c > 7 ? 7 : c; }
+    public bool ForgeOk(int tier) {
+        if (tier > this.ForgeCap()) { return false; }
+        return this.mats[0] >= WwData.ForgeOre(tier) && this.mats[1] >= WwData.ForgeCore(tier) && this.mats[2] >= WwData.ForgeJade(tier) && this.mats[3] >= WwData.ForgeThunder(tier) && this.stones >= WwData.ForgeStones(tier);
+    }
+    public WwItem MakeItem(int slot, int tier, int qBonus) {
+        WwItem it = new WwItem();
+        it.slot = slot; it.tier = tier;
+        int r = this.rng.Range(100) + qBonus;
+        it.quality = r >= 94 ? 3 : (r >= 75 ? 2 : (r >= 40 ? 1 : 0));
+        it.affix = this.rng.Range(10);
+        it.affixVal = Math.Floor(WwData.AffixBase[it.affix] * (1.0 + 0.4 * tier) * WwData.QualityMul[it.quality] * (0.85 + this.rng.Unit() * 0.3) * 10) / 10.0;
+        it.refine = 0;
+        return it;
+    }
+    public bool Forge(int slot, int tier) {
+        if (!this.ForgeOk(tier)) { return false; }
+        if (this.bag.Count >= 16) { this.Toast(Tr.T("log.018", "行囊已满，先分解几件法宝")); return false; }
+        this.mats[0] -= WwData.ForgeOre(tier); this.mats[1] -= WwData.ForgeCore(tier); this.mats[2] -= WwData.ForgeJade(tier); this.mats[3] -= WwData.ForgeThunder(tier);
+        this.stones -= WwData.ForgeStones(tier);
+        WwItem it = this.MakeItem(slot, tier, 6 * this.talent[8]);
+        this.GainItem(it, Tr.T("log.019", "锻成"));
+        this.st[WwData.SForge] += 1;
+        return true;
+    }
+    public void GainItem(WwItem it, string how) {
+        this.itemSeen[it.tier * 4 + it.slot] = 1;
+        if (this.bag.Count < 16) { this.bag.Add(it); }
+        else { this.Dismantle(it); this.Log(WwL.Fmt(Tr.T("log.020", "行囊已满，{0} 自动分解"), it.FullName()), 0xFF8FA6A0); return; }
+        this.Log(WwL.Fmt(Tr.T("log.gainitem", "{0} {1}（{2} +{3}%）"), how, it.FullName(), WwL.Affix(it.affix), WwData.Dec(it.affixVal)), WwData.QualityColor[it.quality]);
+        this.Ev(EItem, it.quality, it.FullName());
+        // 空槽自动穿戴
+        if (this.eq[it.slot] == null) { this.Equip(this.bag.Count - 1); }
+    }
+    public void Equip(int bagIdx) {
+        if (bagIdx < 0 || bagIdx >= this.bag.Count) { return; }
+        WwItem it = this.bag[bagIdx];
+        WwItem old = this.eq[it.slot];
+        this.bag.RemoveAt(bagIdx);
+        this.eq[it.slot] = it;
+        if (old != null) { this.bag.Add(old); }
+        this.hp = Math.Min(this.hp, this.MaxHp());
+    }
+    public void Dismantle(WwItem it) {
+        int t = it.tier;
+        this.mats[0] += WwData.ForgeOre(t) / 2 + it.refine * 2;
+        this.mats[1] += WwData.ForgeCore(t) / 2;
+        this.mats[2] += WwData.ForgeJade(t) / 2;
+        this.mats[3] += WwData.ForgeThunder(t) / 2;
+    }
+    public void DismantleBag(int bagIdx) {
+        if (bagIdx < 0 || bagIdx >= this.bag.Count) { return; }
+        WwItem it = this.bag[bagIdx];
+        this.bag.RemoveAt(bagIdx);
+        this.Dismantle(it);
+        this.Log(WwL.Fmt(Tr.T("log.021", "分解 {0}，回收材料"), it.FullName()), 0xFF8FA6A0);
+    }
+    public double RefineStones(WwItem it) { return Math.Floor(WwData.ForgeStones(it.tier) * 0.25 * (it.refine + 1)); }
+    public int RefineOre(WwItem it) { return 3 + (it.tier + 1) * (it.refine + 1); }
+    public double RefineChance(WwItem it) {
+        if (it.refine < 3) { return 1.0; }
+        double c = 1.0 - 0.09 * (it.refine - 2) + 0.02 * this.bld[4];
+        return c < 0.3 ? 0.3 : (c > 1 ? 1 : c);
+    }
+    public bool Refine(WwItem it) {
+        if (it == null || it.refine >= 10) { return false; }
+        double s = this.RefineStones(it); int o = this.RefineOre(it);
+        if (this.stones < s || this.mats[0] < o) { return false; }
+        this.stones -= s; this.mats[0] -= o;
+        this.st[WwData.SRefines] += 1;
+        if (this.rng.Unit() < this.RefineChance(it)) {
+            it.refine += 1;
+            if (it.refine > this.st[WwData.SMaxRefine]) { this.st[WwData.SMaxRefine] = it.refine; }
+            this.Log(WwL.Fmt(Tr.T("log.022", "淬炼成功！{0}"), it.FullName()), 0xFFFFD36A);
+            this.Ev(ERefine, 1, it.FullName());
+        } else {
+            this.Log(WwL.Fmt(Tr.T("log.023", "淬炼失败，{0} 灵光黯淡了一瞬。"), it.Name()), 0xFFFF8A7A);
+            this.Ev(ERefine, 0, it.FullName());
+        }
+        return true;
+    }
+
+    // ================= 战斗 =================
+    public void StartBattle(int ctx, int z, int kind, int foeIdx, double hpMul, double atkMul) {
+        WwBattle b = new WwBattle();
+        b.ctx = ctx; b.zone = z; b.kind = kind; b.foe = foeIdx;
+        b.foeMax = Math.Floor(WwData.FoeHp(z, kind) * hpMul * (0.92 + this.rng.Unit() * 0.16));
+        b.foeHp = b.foeMax;
+        b.foeAtk = WwData.FoeAtk(z, kind) * atkMul;
+        b.atkT = 0.5; b.foeT = 0.95; b.active = true;
+        this.battle = b;
+        this.foeSeen[foeIdx] = 1;
+    }
+    public void TickBattle(double dt) {
+        WwBattle b = this.battle;
+        b.hitAnim = Math.Max(0, b.hitAnim - dt);
+        b.foeHitAnim = Math.Max(0, b.foeHitAnim - dt);
+        if (!b.active) { return; }
+        b.healCd -= dt;
+        b.atkT -= dt;
+        if (b.atkT <= 0) {
+            b.atkT += 0.8;
+            b.hits += 1;
+            bool crit = this.rng.Unit() < this.Crit();
+            double d = this.Atk() * (0.9 + this.rng.Unit() * 0.2) * (crit ? this.CritDmg() : 1.0);
+            if (this.secActive && this.secMod == 0 && b.ctx == 2) { d = d * 1.3; }
+            bool sword = this.tech[8] > 0 && b.hits % 4 == 0;
+            if (sword) { double sd = d * (0.9 + 0.6 * this.tech[8]); d += sd; this.Ev(ESword, sd, null); }
+            d = Math.Floor(Math.Max(1, d));
+            b.foeHp -= d;
+            b.hitAnim = 0.25;
+            double heal = d * this.Steal();
+            if (heal > 0) { this.hp = Math.Min(this.MaxHp(), this.hp + heal); }
+            this.Ev(EHit, d, crit ? "crit" : null);
+            if (b.foeHp <= 0) { b.active = false; this.BattleWon(); return; }
+        }
+        b.foeT -= dt;
+        if (b.kind == 2 && b.foeHits % 4 == 3) { b.heavyWarn = Math.Max(0, 1 - b.foeT); } else { b.heavyWarn = 0; }
+        if (b.foeT <= 0) {
+            b.foeT += b.kind == 2 ? 1.1 : 1.0;
+            b.foeHits += 1;
+            bool heavy = b.kind == 2 && b.foeHits % 4 == 0;
+            double d = b.foeAtk * (0.85 + this.rng.Unit() * 0.3) * (heavy ? 2.2 : 1.0) * (1 - this.Def());
+            d = Math.Floor(Math.Max(1, d));
+            this.hp -= d;
+            b.foeHitAnim = 0.25;
+            this.Ev(EFoeHit, d, heavy ? "heavy" : null);
+            if (this.hp < this.MaxHp() * 0.4 && this.hp > 0 && this.tech[14] > 0 && b.healCd <= 0) {
+                double h = this.MaxHp() * (0.14 + 0.06 * this.tech[14]);
+                this.hp = Math.Min(this.MaxHp(), this.hp + h);
+                b.healCd = 8;
+                this.Ev(EHeal, h, Tr.T("log.024", "回元术"));
+            }
+            if (this.hp < this.MaxHp() * 0.3 && this.hp > 0 && this.pills[1] > 0) {
+                this.pills[1] -= 1;
+                this.hp = Math.Min(this.MaxHp(), this.hp + this.MaxHp() * 0.6);
+                this.Ev(EHeal, this.MaxHp() * 0.6, Tr.T("log.025", "回春丹"));
+            }
+            if (this.hp <= 0) { this.hp = 1; b.active = false; this.BattleLost(); }
+        }
+    }
+    public string FoeName() { return WwL.Foe(this.battle.foe); }
+    void BattleWon() {
+        WwBattle b = this.battle;
+        this.st[WwData.SWins] += 1;
+        if (b.kind == 1) { this.st[WwData.SElite] += 1; }
+        if (b.kind == 2) { this.st[WwData.SBoss] += 1; }
+        if (b.ctx == 0) { this.FarmWin(); }
+        else if (b.ctx == 1) { WwWorld.ExpWin(this); }
+        else { WwWorld.SecWin(this); }
+    }
+    void BattleLost() {
+        WwBattle b = this.battle;
+        string why = WwL.Fmt(Tr.T("log.026", "不敌{0}（敌战力 {1} / 我 {2}）"), this.FoeName(), WwData.N(Math.Floor(b.foeAtk * 5 + b.foeMax * 0.5)), WwData.N(this.Power()));
+        this.Log(why, 0xFFFF8A7A);
+        this.Ev(ELose, b.ctx, why);
+        if (b.ctx == 0) {
+            if (this.bossFight) { this.bossFight = false; this.farming = false; }
+            else { this.restT = 3.0; }
+        } else if (b.ctx == 1) { WwWorld.ExpEnd(this, false, false); }
+        else { WwWorld.SecEnd(this); }
+    }
+
+    // ---- 挂机清剿 ----
+    public void StartFarm(int z, bool boss) {
+        if (z >= this.zoneOpen || this.expActive || this.secActive) { return; }
+        if (boss && this.kills[z] < 15) { return; }
+        this.zone = z; this.bossFight = boss; this.farming = true; this.restT = 0;
+        this.NextFarmFoe();
+    }
+    public void StopFarm() { this.farming = false; this.bossFight = false; if (this.battle.ctx == 0) { this.battle.active = false; } }
+    void NextFarmFoe() {
+        int z = this.zone;
+        int kind = this.bossFight ? 2 : (this.rng.Range(100) < 10 ? 1 : 0);
+        int f = kind == 2 ? z * 5 + 4 : (kind == 1 ? z * 5 + 3 : z * 5 + this.rng.Range(3));
+        this.StartBattle(0, z, kind, f, 1.0, 1.0);
+    }
+    public int RandHerb(int z) { int m = WwData.HerbMaxForZone(z); int r = this.rng.Range(100); int h = r < 45 ? 0 : this.rng.Range(m + 1); return h > 5 ? 5 : h; }
+    public int ItemTierFor(int z) { int t = z * 8 / 10; return t > 7 ? 7 : t; }
+    void FarmWin() {
+        WwBattle b = this.battle;
+        int z = b.zone;
+        double s = Math.Floor(WwData.FoeStones(z, b.kind) * (0.9 + this.rng.Unit() * 0.25) * this.StoneMul());
+        this.AddStones(s);
+        string drop = "";
+        if (b.kind == 2) {
+            for (int i = 0; i < 3; i++) { this.GainHerb(this.RandHerb(z), 1); }
+            this.mats[1] += 5; this.mats[0] += 4;
+            drop = Tr.T("log.027", "，药材 ×3，兽核 ×5");
+            if (this.rng.Range(100) < 35 + 6 * this.talent[8]) { this.GainItem(this.MakeItem(this.rng.Range(4), this.ItemTierFor(z), 10 + 6 * this.talent[8]), Tr.T("log.028", "镇守遗宝")); }
+            this.ClearZone(z);
+            this.Log(WwL.Fmt(Tr.T("log.029", "击败{0}，灵石 +{1}{2}"), WwL.Foe(b.foe), WwData.N(s), drop), 0xFFFFE7A8);
+            this.Ev(EBossWin, s, WwL.Foe(b.foe));
+            this.bossFight = false;
+            this.restT = 1.5;
+            return;
+        }
+        if (this.kills[z] < 15) { this.kills[z] += 1; }
+        if (this.rng.Range(100) < 32) { this.GainHerb(this.RandHerb(z), 1); drop = Tr.T("log.030", "，药材"); }
+        if (this.rng.Range(100) < (b.kind == 1 ? 100 : 22)) { this.mats[1] += b.kind == 1 ? 2 : 1; }
+        if (b.kind == 1 && this.rng.Range(100) < 8 + 3 * this.talent[8]) { this.GainItem(this.MakeItem(this.rng.Range(4), this.ItemTierFor(z), 3 * this.talent[8]), Tr.T("log.031", "精英掉落")); }
+        this.Ev(EWin, s, drop);
+        this.restT = 0.7;
+    }
+    public void ClearZone(int z) {
+        if (this.cleared[z] == 0) { this.cleared[z] = 1; this.st[WwData.SRegion] += 1; }
+        if (z + 1 >= this.zoneOpen && z + 1 < 10) {
+            this.zoneOpen = z + 2;
+            this.Log(WwL.Fmt(Tr.T("log.032", "镇守伏诛！新地域「{0}」已开启。"), WwL.Zone(z + 1)), 0xFFFFD36A);
+        }
+    }
+    public void GainHerb(int h, int n) {
+        double f = n * this.HerbMul();
+        int k = (int)Math.Floor(f);
+        if (this.rng.Unit() < f - k) { k += 1; }
+        if (k <= 0) { return; }
+        this.herbs[h] += k;
+        this.herbSeen[h] = 1;
+        this.Ev(EHerb, h, null);
+    }
+    void TickFarm(double dt) {
+        if (this.expActive || this.secActive) { return; }
+        if (!this.farming) {
+            this.hp = Math.Min(this.MaxHp(), this.hp + this.MaxHp() * 0.1 * dt);
+            return;
+        }
+        if (!this.battle.active) {
+            this.restT -= dt;
+            this.hp = Math.Min(this.MaxHp(), this.hp + this.MaxHp() * 0.25 * dt);
+            if (this.restT <= 0 && this.hp >= this.MaxHp() * 0.6) { this.NextFarmFoe(); }
+        }
+    }
+
+    // ================= 时间推进 =================
+    public void Tick(double dt) {
+        this.playTime += dt; this.lifeTime += dt;
+        this.st[WwData.SPlay] = this.playTime;
+        if (this.injuryT > 0) { this.injuryT -= dt; }
+        if (this.rageT > 0) { this.rageT -= dt; }
+        if (this.wealthT > 0) { this.wealthT -= dt; }
+        if (!this.tribActive) { this.qi = Math.Min(this.QiCap(), this.qi + this.QiRate() * dt); }
+        // 灵田 / 灵矿
+        if (this.bld[1] > 0) {
+            this.fieldT += dt * this.bld[1] * this.DiscBonus(1);
+            while (this.fieldT >= 60) { this.fieldT -= 60; this.GainHerb(this.RandHerb(this.zoneOpen - 1), 1); }
+        }
+        if (this.bld[2] > 0) {
+            this.mineT += dt * this.bld[2] * this.DiscBonus(2);
+            while (this.mineT >= 60) { this.mineT -= 60; this.mats[0] += 1; if (this.bld[2] >= 10 && this.rng.Range(100) < 15) { this.mats[2] += 1; } }
+        }
+        // 丹房弟子自动炼丹
+        WwDisciple ad = this.DiscAt(3);
+        if (ad != null && ad.injured <= 0 && this.autoPill >= 0) {
+            this.autoT += dt * (0.5 + 0.25 * ad.stars);
+            if (this.autoT >= 90) { this.autoT = 0; if (this.CanCraft(this.autoPill)) { this.Craft(this.autoPill, 1); } }
+        }
+        // 历练令
+        if (this.tokens < this.TokenMax()) {
+            this.tokenT += dt;
+            if (this.tokenT >= this.TokenRegen()) { this.tokenT = 0; this.tokens += 1; }
+        } else { this.tokenT = 0; }
+        WwWorld.TickSect(this, dt);
+        this.TickBattle(dt);
+        this.TickFarm(dt);
+        WwWorld.TickSec(this, dt);
+        this.achT += dt;
+        if (this.achT >= 0.5) { this.achT = 0; this.CheckAll(); }
+    }
+
+    public void CheckAll() {
+        this.st[WwData.SCodex] = Math.Floor(this.CodexCount() * 100.0 / CodexTotal);
+        this.st[WwData.STalentLv] = 0;
+        for (int i = 0; i < 15; i++) { this.st[WwData.STalentLv] += this.talent[i]; }
+        for (int i = 0; i < this.ach.Length; i++) {
+            if (this.ach[i] == 0 && this.st[WwData.AchStat[i]] >= WwData.AchNeed[i]) {
+                this.ach[i] = 1;
+                this.Log(WwL.Fmt(Tr.T("log.033", "成就达成「{0}」：灵气永久 +2%"), WwL.Ach(i)), 0xFFFFD36A);
+                this.Ev(EAch, i, WwL.Ach(i));
+            }
+        }
+        this.CheckQuest();
+        this.CheckDaily();
+    }
+
+    // ================= 引导 =================
+    public double QuestCount() {
+        if (this.quest >= WwData.QTitle.Length) { return 0; }
+        int k = WwData.QKind[this.quest]; int a = WwData.QArg[this.quest];
+        if (k == 0) { return this.st[a]; }
+        if (k == 1) { return this.stage; }
+        if (k == 2) { return this.tech[a]; }
+        return this.bld[a];
+    }
+    void CheckQuest() {
+        if (this.quest >= WwData.QTitle.Length) { return; }
+        if (this.QuestCount() >= WwData.QNeed[this.quest]) {
+            int q = this.quest;
+            double reward = WwData.QStones[q];
+            this.AddStones(reward);
+            if (q == 6) { this.herbs[0] += 4; this.herbs[1] += 2; }
+            if (q == 11) { this.mats[0] += 12; this.mats[1] += 6; }
+            if (q == 13) { this.stones += 0; }
+            this.quest += 1;
+            this.Log(WwL.Fmt(Tr.T("ui.018", "指引完成「{0}」{1}"), WwL.QTitle(q), (reward > 0 ? WwL.Fmt(Tr.T("log.034", "，灵石 +{0}"), WwData.N(reward)) : "")), 0xFFFFD36A);
+            this.Ev(EQuest, reward, WwL.QTitle(q));
+        }
+    }
+
+    // ================= 每日功课 =================
+    public int Today() {
+        if (this.dayOverride >= 0) { return this.dayOverride; }
+        long s = DateTime.GetCurrentUnixMilliseconds() / 1000L + 8L * 3600L;
+        return (int)(s / 86400L);
+    }
+    public void RollDay() {
+        int d = this.Today();
+        if (d == this.day) { return; }
+        this.streak = d == this.day + 1 ? this.streak + 1 : 1;
+        this.day = d;
+        KRng r = new KRng(d * 7919 + 13);
+        List<int> pool = new List<int>();
+        for (int i = 0; i < WwData.Daily.Length; i++) { if (WwData.DailyStage[i] <= this.maxStage) { pool.Add(i); } }
+        for (int k = 0; k < 4; k++) {
+            if (pool.Count == 0) { pool.Add(k); }
+            int j = r.Range(pool.Count);
+            this.dailyId[k] = pool[j];
+            pool.RemoveAt(j);
+            this.dailyBase[k] = this.st[WwData.DailyStat[this.dailyId[k]]];
+            this.dailyDone[k] = 0;
+        }
+        this.dailyChest = 0;
+        this.keys = Math.Max(this.keys, this.KeyMax());
+        this.Log(Tr.T("log.035", "新的一日：今日功课已更新，秘境钥匙已补满。"), 0xFF8FC8FF);
+    }
+    public double DailyProg(int k) { return this.st[WwData.DailyStat[this.dailyId[k]]] - this.dailyBase[k]; }
+    public double DailyReward() { return Math.Floor(WwData.FoeStones(this.zoneOpen - 1, 0) * 25); }
+    void CheckDaily() {
+        if (this.day != this.Today()) { this.RollDay(); }
+        int done = 0;
+        for (int k = 0; k < 4; k++) {
+            if (this.dailyDone[k] == 0 && this.DailyProg(k) >= WwData.DailyNeed[this.dailyId[k]]) {
+                this.dailyDone[k] = 1;
+                double r = this.DailyReward();
+                this.AddStones(r);
+                this.Log(WwL.Fmt(Tr.T("log.036", "今日功课「{0}」完成，灵石 +{1}"), WwL.Daily(this.dailyId[k]), WwData.N(r)), 0xFF8FC8FF);
+                this.Ev(EDaily, k, WwL.Daily(this.dailyId[k]));
+            }
+            done += this.dailyDone[k];
+        }
+        if (done == 4 && this.dailyChest == 0) {
+            this.dailyChest = 1;
+            this.st[WwData.SDaily] += 1;
+            this.tokens += 2; this.keys += 1; this.mats[2] += 3; this.mats[1] += 6;
+            this.Log(Tr.T("log.037", "今日功课全部完成！历练令 +2，秘境钥匙 +1，灵玉髓 +3，兽核 +6"), 0xFFFFD36A);
+            this.Ev(EDaily, 9, Tr.T("log.038", "全部完成"));
+        }
+    }
+
+    // ================= 轮回 =================
+    public bool CanRebirth() { return this.stage >= WwData.RebirthStage || this.ascended; }
+    public int RebirthGain() {
+        int g = WwData.RebirthGain(this.stage);
+        if (this.ascended) { g = g * 2; }
+        return g;
+    }
+    public void Rebirth() {
+        if (!this.CanRebirth()) { return; }
+        int g = this.RebirthGain();
+        this.dao += g;
+        this.rebirths += 1;
+        this.st[WwData.SRebirth] = this.rebirths;
+        // 传承：保留品阶最高的若干法宝
+        List<WwItem> keep = new List<WwItem>();
+        List<WwItem> all = new List<WwItem>();
+        for (int i = 0; i < 4; i++) { if (this.eq[i] != null) { all.Add(this.eq[i]); } }
+        for (int i = 0; i < this.bag.Count; i++) { all.Add(this.bag[i]); }
+        for (int k = 0; k < this.talent[14]; k++) {
+            int best = -1; double bs = -1;
+            for (int i = 0; i < all.Count; i++) { if (all[i].Score() > bs) { bs = all[i].Score(); best = i; } }
+            if (best >= 0) { keep.Add(all[best]); all.RemoveAt(best); }
+        }
+        this.ascended = false;
+        this.ResetLife();
+        for (int i = 0; i < this.disc.Count; i++) { if (this.disc[i].assign < 100) { this.disc[i].assign = -1; } }
+        this.stage = 2 * this.talent[4];
+        this.techPts = 2 * this.talent[1] + this.stage;
+        if (this.stage > this.maxStage) { this.maxStage = this.stage; }
+        for (int h = 0; h < 3; h++) { this.herbs[h] = 4 * this.talent[11]; }
+        for (int i = 0; i < keep.Count; i++) { this.bag.Add(keep[i]); this.Equip(this.bag.Count - 1); }
+        this.hp = this.MaxHp();
+        this.tokens = Math.Max(this.tokens, 3);
+        this.Log(WwL.Fmt(Tr.T("log.039", "轮回转世，道心 +{0}。前尘尽忘，根骨犹在。"), Convert.ToString(g)), 0xFFE2B8FF);
+        this.Ev(ERebirth, g, null);
+        this.OfferRoots();
+    }
+    public void OfferRoots() {
+        this.rootOffer = new int[3]; this.rootOfferGrade = new int[3];
+        int a = this.rng.Range(5);
+        for (int i = 0; i < 3; i++) {
+            this.rootOffer[i] = (a + i * 2) % 5;
+            int r = this.rng.Range(100) + this.rebirths * 4;
+            this.rootOfferGrade[i] = r >= 88 ? 2 : (r >= 45 ? 1 : 0);
+        }
+        this.needRoot = true;
+    }
+    public void ChooseRoot(int i) {
+        if (!this.needRoot) { return; }
+        this.root = this.rootOffer[i]; this.rootGrade = this.rootOfferGrade[i];
+        this.needRoot = false;
+        this.hp = this.MaxHp();
+        this.Log(WwL.Fmt(Tr.T("log.040", "觉醒{0}{1}。"), WwL.RootGrade(this.rootGrade), WwL.Root(this.root)), WwData.RootColor[this.root]);
+    }
+    public bool TalentOk(int i) { int p = WwData.TalentPre[i]; return p < 0 || this.talent[p] > 0; }
+    public bool BuyTalent(int i) {
+        if (!this.TalentOk(i) || this.talent[i] >= WwData.TalentMax[i]) { return false; }
+        double c = WwData.TalentCost(i, this.talent[i]);
+        if (this.dao < c) { return false; }
+        this.dao -= (int)c;
+        this.talent[i] += 1;
+        this.Log(WwL.Fmt(Tr.T("log.041", "参悟道心天赋「{0}」至 {1} 级"), WwL.Talent(i), Convert.ToString(this.talent[i])), 0xFFE2B8FF);
+        this.Ev(ETech, 100 + i, null);
+        return true;
+    }
+
+    // ================= 离线 =================
+    public string Offline(double elapsed) {
+        if (elapsed < 60) { return null; }
+        double cap = this.OfflineCapH() * 3600;
+        if (elapsed > cap) { elapsed = cap; }
+        double eff = 1.0 + 0.08 * this.talent[12];
+        double q0 = this.qi;
+        this.qi = Math.Min(this.QiCap(), this.qi + this.QiRate() * elapsed);
+        int h0 = 0; for (int i = 0; i < 6; i++) { h0 += this.herbs[i]; }
+        int herbN = (int)Math.Floor(elapsed / 60.0 * this.bld[1] * this.DiscBonus(1));
+        for (int i = 0; i < herbN && i < 3000; i++) { this.GainHerb(this.RandHerb(this.zoneOpen - 1), 1); }
+        int h1 = 0; for (int i = 0; i < 6; i++) { h1 += this.herbs[i]; }
+        int ore = (int)Math.Floor(elapsed / 60.0 * this.bld[2] * this.DiscBonus(2));
+        this.mats[0] += ore;
+        double s = 0; int w = 0;
+        if (this.farming && !this.bossFight && this.Power() >= this.FoePower(this.zone, 0) * 0.8) {
+            double ft = 1.6 + WwData.FoeHp(this.zone, 0) / Math.Max(1, this.Atk()) * 0.8;
+            w = (int)Math.Floor(elapsed / ft * 0.5 * eff);
+            s = Math.Floor(w * WwData.FoeStones(this.zone, 0) * this.StoneMul());
+            this.AddStones(s);
+            this.st[WwData.SWins] += w;
+            this.mats[1] += w / 5;
+        }
+        // 宗门任务、历练令照常计时
+        double t = 0;
+        while (t < elapsed) { double step = Math.Min(30, elapsed - t); WwWorld.TickSect(this, step); t += step; }
+        int tk = (int)Math.Floor(elapsed / this.TokenRegen());
+        this.tokens = Math.Min(this.TokenMax(), this.tokens + tk);
+        this.events.Clear();
+        string r = WwL.Fmt(Tr.T("log.042", "灵气 +{0}"), WwData.N(this.qi - q0));
+        if (h1 > h0) { r = WwL.Fmt(Tr.T("log.043", "{0}   药材 +{1}"), r, Convert.ToString(h1 - h0)); }
+        if (ore > 0) { r = WwL.Fmt(Tr.T("log.044", "{0}   铁精 +{1}"), r, Convert.ToString(ore)); }
+        if (w > 0) { r = WwL.Fmt(Tr.T("log.045", "{0}   清剿胜 {1} 场，灵石 +{2}"), r, Convert.ToString(w), WwData.N(s)); }
+        return r;
+    }
+}

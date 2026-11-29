@@ -1,0 +1,445 @@
+using System;
+using System.Collections.Generic;
+using Kit;
+
+// 云阶问道 —— 静态数值表与通用格式化。
+// 所有名称、数值、事件文本均为本项目原创；境界名采用修仙题材的通用称谓。
+public class WwData {
+    // ================= 境界 =================
+    public static string[] Big = new string[] { "炼气", "筑基", "结丹", "元婴", "化神", "炼虚", "合体", "大乘", "渡劫", "真仙" };
+    public static string[] Small = new string[] { "初期", "中期", "后期", "圆满" };
+    public const int MaxStage = 39;
+    public const int RebirthStage = 12;   // 元婴初期
+
+    public static string RealmName(int s) {
+        if (s > MaxStage) { s = MaxStage; }
+        if (s < 0) { s = 0; }
+        return Tr.F("realm.fmt", "{0}{1}", WwL.Big(s / 4), WwL.Small(s % 4));
+    }
+    public static double QiCap(int s) { return 100.0 * Math.Pow(2.25, s) * (1.0 + 2.0 * (1.0 - Math.Pow(0.8, s))); }
+    // 圆满 → 下一大境界为大境界突破（心魔关；结丹起另有天劫）
+    public static bool IsGate(int s) { return s % 4 == 3 && s < MaxStage; }
+    public static bool HasTrib(int s) { return WwData.IsGate(s) && (s + 1) / 4 >= 2; }
+    public static double GateChance(int s) {
+        double c = 0.86 - 0.045 * (s / 4);
+        return c < 0.42 ? 0.42 : c;
+    }
+    public static int TribBolts(int s) { int r = (s + 1) / 4; int n = 4 + r * 2; return n > 20 ? 20 : n; }
+    public static double BaseAtk(int s) { return 8.0 * Math.Pow(1.34, s); }
+    public static double BaseHp(int s) { return 80.0 * Math.Pow(1.34, s); }
+    public static double BaseQi(int s) { return 2.5 * Math.Pow(1.32, s); }
+
+    // ================= 灵根（每世开局三选一） =================
+    public static string[] Root = new string[] { "金灵根", "木灵根", "水灵根", "火灵根", "土灵根" };
+    public static string[] RootDesc = new string[] {
+        "锋锐无匹：战力 +{0}，暴击 +5%",
+        "生生不息：药材 +{0}，气血 +{1}",
+        "润物无声：灵气 +{0}，运功 +{0}",
+        "炉火纯青：炼丹火候区间加宽，灵石 +{1}",
+        "厚德载物：气血 +{0}，减伤 +6%"
+    };
+    public static int[] RootColor = new int[] { 0xFFF2D27A, 0xFF7FD36B, 0xFF7FC8FF, 0xFFFF8A5A, 0xFFC8A46A };
+    public static string[] RootGrade = new string[] { "杂", "真", "天" };
+    public static double RootPct(int grade) { return grade == 2 ? 0.6 : (grade == 1 ? 0.35 : 0.2); }
+
+    // ================= 历练地域 =================
+    public static string[] Zone = new string[] { "青石山径", "雾隐竹林", "赤砂古道", "寒潭幽谷", "雷鸣峡谷", "落星荒原", "云海浮岛", "天外残墟", "劫云深处", "太虚天阶" };
+    public static string[] ZoneDesc = new string[] {
+        "山脚小径，常有野性未驯的精怪出没。",
+        "竹海深处雾气不散，狐影时隐时现。",
+        "风沙掩埋的旧商道，石像会自己走路。",
+        "潭水寒彻骨髓，水下有幽光游动。",
+        "峡谷终年雷鸣，雷兽借电光奔袭。",
+        "陨星坠落之地，星火未熄，铁甲虫群聚。",
+        "云海之上漂着无根之岛，蜃气化形。",
+        "天外坠落的残破仙城，守城傀儡仍在巡逻。",
+        "劫云盘踞的废土，陨道者的残念不散。",
+        "通往天外的最后一段石阶，虚空在此低语。"
+    };
+    // 每域 5 个：3 普通 + 精英 + 镇守
+    public static string[] Foe = new string[] {
+        "山魈", "青皮蟒", "顽石精", "赤眼山猪", "镇守·老树妖",
+        "赤尾狐", "竹叶青", "雾中客", "竹影刺客", "镇守·九尾狐影",
+        "砂石傀", "流沙蝎", "风蚀骨", "沙暴秃鹫", "镇守·古道石将",
+        "寒潭鲤", "冰魄蛟", "潭底幽灯", "霜鳞巨蟒", "镇守·玄冰老蛟",
+        "雷角鹿", "惊雷隼", "电光豹", "驭雷散修", "镇守·万钧雷兽",
+        "陨铁甲虫", "荒原孤狼", "星火游魂", "落星魔像", "镇守·焚天陨兽",
+        "云鳞鱼", "浮岛蜃妖", "风翼鹏雏", "云海剑修", "镇守·千云蜃王",
+        "巡城傀儡", "残魂剑灵", "星屑兽", "天外守卫", "镇守·天外守将",
+        "劫雷精", "心魔幻影", "焦土凶灵", "陨道者", "镇守·九霄劫灵",
+        "太虚游光", "虚空吞兽", "天阶守门人", "天阶护法", "镇守·太虚道影"
+    };
+    // 形态：0 团状精怪 1 四足兽 2 石傀 3 幽魂 4 飞禽 5 人形修士 6 蛇蛟
+    public static int[] FoeShape = new int[] {
+        0, 6, 2, 1, 0,
+        1, 6, 3, 5, 1,
+        2, 1, 3, 4, 2,
+        6, 6, 3, 6, 6,
+        1, 4, 1, 5, 1,
+        0, 1, 3, 2, 1,
+        6, 3, 4, 5, 3,
+        2, 3, 0, 2, 5,
+        0, 3, 3, 5, 3,
+        3, 1, 5, 2, 5
+    };
+    public static int[] ZoneColor = new int[] { 0xFF6E9C5A, 0xFF4F8F86, 0xFFC08A4A, 0xFF5B8FC8, 0xFF9B7BE0, 0xFFD9774A, 0xFF8FC4E0, 0xFFD9B45A, 0xFF8A6AB0, 0xFFE8E0C8 };
+    public static int ZoneStage(int z) { return z * 4 + 1; }
+    // kind: 0 普通 1 精英 2 镇守
+    public static double FoeAtk(int z, int kind) { double m = kind == 2 ? 1.25 : (kind == 1 ? 0.9 : 0.6); return WwData.BaseAtk(WwData.ZoneStage(z)) * m * WwData.ZoneHard(z); }
+    public static double FoeHp(int z, int kind) { double m = kind == 2 ? 3.2 : (kind == 1 ? 1.6 : 0.75); return WwData.BaseHp(WwData.ZoneStage(z)) * m * WwData.ZoneHard(z); }
+    // 后期地域额外难度（玩家后期乘区更多）
+    public static double ZoneHard(int z) { return Math.Pow(1.38, z); }
+    public static double FoeStones(int z, int kind) { return Math.Floor(10.0 * Math.Pow(2.6, z) * (kind == 2 ? 10.0 : (kind == 1 ? 3.0 : 1.0))); }
+
+    // ================= 药材 / 材料 / 丹药 =================
+    public static string[] Herb = new string[] { "青灵草", "赤焰花", "玄冰莲", "金线藤", "紫纹芝", "月华草" };
+    public static int[] HerbColor = new int[] { 0xFF7FD36B, 0xFFF0784A, 0xFF8FD0FF, 0xFFF2CE5A, 0xFFC08AF0, 0xFFE8EEFF };
+    public static int HerbMaxForZone(int z) { int m = 1 + (z + 1) / 2; return m > 5 ? 5 : m; }
+    public static string[] Mat = new string[] { "铁精", "兽核", "灵玉髓", "雷纹石" };
+    public static int[] MatColor = new int[] { 0xFFA8B4BC, 0xFFE0A050, 0xFF7FE0C8, 0xFFB8A0FF };
+
+    public static string[] Pill = new string[] { "聚气丹", "回春丹", "破境丹", "固元丹", "狂血丹", "聚宝丹", "悟道丹", "洗髓丹" };
+    public static string[] PillDesc = new string[] {
+        "服下立得 4 分钟的灵气收益。",
+        "历练中气血低于三成时自动服用，回复六成气血。",
+        "下一次大境界突破成功率 +15%（最多叠加两枚）。",
+        "渡天劫时道基 +40%（仅作用一次）。",
+        "十分钟内战力 +40%。",
+        "十分钟内灵石收益 +60%。",
+        "顿悟一次，功法点 +1。",
+        "洗筋伐髓：本世灵气、战力、气血永久 +3%（每世至多 10 枚）。"
+    };
+    public static int[] PillColor = new int[] { 0xFF6FE0C0, 0xFFFF8FA0, 0xFFFFC94D, 0xFF9FB8FF, 0xFFFF5A4A, 0xFFF2D27A, 0xFFD8A8FF, 0xFFFFFFFF };
+    // 配方：每种丹药所需六种药材数量
+    public static int[] Recipe = new int[] {
+        3, 0, 0, 0, 0, 0,
+        2, 1, 0, 0, 0, 0,
+        0, 2, 2, 0, 0, 0,
+        0, 0, 2, 2, 0, 0,
+        0, 3, 0, 1, 0, 0,
+        0, 0, 0, 2, 1, 0,
+        0, 0, 0, 0, 2, 2,
+        0, 0, 2, 0, 2, 3
+    };
+    public static int[] RecipeLv = new int[] { 0, 0, 1, 3, 4, 5, 7, 9 };   // 丹房等级要求
+
+    // ================= 法宝 =================
+    public static string[] Slot = new string[] { "剑", "袍", "佩", "印" };
+    public static string[] SlotName = new string[] { "法剑", "道袍", "灵佩", "宝印" };
+    public static string[] Tier = new string[] { "松纹", "青钢", "玄铁", "寒玉", "赤霞", "流云", "星陨", "太虚" };
+    public static int[] TierColor = new int[] { 0xFFB8C0B0, 0xFF8FD0A8, 0xFF8FB8E8, 0xFFB8E8F0, 0xFFFF9C7A, 0xFFD8B8FF, 0xFFFFD36A, 0xFFFFF4E0 };
+    public static string[] Quality = new string[] { "下品", "中品", "上品", "极品" };
+    public static int[] QualityColor = new int[] { 0xFFB8C0B0, 0xFF7FD6BE, 0xFF8FB8FF, 0xFFFFC94D };
+    public static double[] QualityMul = new double[] { 0.8, 1.0, 1.3, 1.7 };
+    // 副词条
+    public static string[] Affix = new string[] { "灵气", "战力", "气血", "暴击", "暴伤", "吸血", "灵石", "药材", "减伤", "道基" };
+    public static double[] AffixBase = new double[] { 8, 6, 6, 2, 12, 1.5, 10, 10, 2, 8 };
+    public static double MainPct(int tier) { return 20.0 + 25.0 * tier; }
+    public static int ForgeOre(int tier) { return 4 + tier * 6 + tier * tier * 2; }
+    public static int ForgeCore(int tier) { return 2 + tier * 3; }
+    public static int ForgeJade(int tier) { return tier < 2 ? 0 : (tier - 1) * 3; }
+    public static int ForgeThunder(int tier) { return tier < 4 ? 0 : (tier - 3) * 2; }
+    public static double ForgeStones(int tier) { return Math.Floor(150 * Math.Pow(3.4, tier)); }
+
+    // ================= 功法树 =================
+    // 效果类型
+    public const int TQi = 0; public const int TClick = 1; public const int TBreak = 2; public const int TShield = 3;
+    public const int TQiMul = 4; public const int TAtk = 5; public const int TCrit = 6; public const int TSwordQi = 7;
+    public const int TCritDmg = 8; public const int TSteal = 9; public const int TAtkMul = 10; public const int THp = 11;
+    public const int TDef = 12; public const int THeal = 13; public const int THerb = 14; public const int TGuard = 15; public const int THpMul = 16;
+    public static string[] Branch = new string[] { "心法", "剑诀", "护体" };
+    public static string[] Tech = new string[] {
+        "吐纳诀", "周天搬运", "凝神诀", "灵台清明", "太虚吐纳", "万象归元",
+        "基础剑式", "疾风剑步", "剑气纵横", "破军式", "饮血剑意", "千锋式",
+        "铜皮诀", "不动诀", "回元术", "百草亲和", "护身罡气", "不灭道体"
+    };
+    public static int[] TechPre = new int[] { -1, 0, 0, 2, 1, 4,  -1, 6, 6, 7, 8, 9,  -1, 12, 12, 13, 14, 15 };
+    public static int[] TechStage = new int[] { 0, 2, 5, 9, 13, 21,  0, 3, 6, 11, 15, 23,  1, 4, 8, 9, 16, 24 };
+    public static int[] TechMax = new int[] { 10, 5, 5, 5, 10, 5,  10, 5, 5, 5, 5, 5,  10, 5, 5, 5, 5, 5 };
+    public static int[] TechType = new int[] { TQi, TClick, TBreak, TShield, TQi, TQiMul,  TAtk, TCrit, TSwordQi, TCritDmg, TSteal, TAtkMul,  THp, TDef, THeal, THerb, TGuard, THpMul };
+    public static double[] TechVal = new double[] { 20, 40, 3, 15, 35, 30,  15, 4, 60, 25, 3, 30,  18, 5, 6, 25, 10, 30 };
+    public static string[] TechDesc = new string[] {
+        "每级灵气 +20%",
+        "每级运功所得 +40%",
+        "每级大境界突破成功率 +3%",
+        "每级渡劫道基 +15%",
+        "每级灵气 +35%",
+        "每级灵气 ×1.3（乘算）",
+        "每级战力 +15%",
+        "每级暴击率 +4%",
+        "每四剑激发剑气，额外造成 (90+60×级)% 伤害",
+        "每级暴击伤害 +25%",
+        "每级吸血 +3%",
+        "每级战力 ×1.3（乘算）",
+        "每级气血 +18%",
+        "每级减伤 +5%",
+        "气血低于四成时回复 (14+6×级)% 气血，冷却 8 秒",
+        "每级药材收获 +25%，火候区间加宽",
+        "每级道基 +10%、减伤 +2%",
+        "每级气血 ×1.3（乘算）"
+    };
+    public static int TechCost(int lv) { return 1 + lv / 5; }
+
+    // ================= 洞府 =================
+    public static string[] Bld = new string[] { "聚灵阵", "灵田", "灵矿", "丹房", "炼器室", "藏经阁", "演武场", "护山大阵" };
+    public static string[] BldDesc = new string[] {
+        "汇聚四方灵气，每级灵气 +25%",
+        "栽种灵药，每级每分钟药材 +1",
+        "开采矿脉，每级每分钟铁精 +1",
+        "解锁丹方，每级火候区间加宽",
+        "可锻法宝品阶 = 等级 - 1，淬炼成功率 +2%/级",
+        "藏经万卷，每级功法点 +1",
+        "砥砺弟子，任务成功率 +4%/级，弟子经验 +20%/级",
+        "护佑洞府，离线上限 +1 小时/级，减伤 +2%/级"
+    };
+    public static double[] BldBase = new double[] { 40, 60, 90, 80, 200, 600, 400, 1500 };
+    public static double[] BldGrow = new double[] { 1.62, 1.7, 1.7, 1.85, 2.05, 2.4, 2.0, 2.15 };
+    public static int[] BldStage = new int[] { 1, 2, 4, 2, 4, 8, 6, 12 };
+    public static int[] BldMax = new int[] { 60, 40, 40, 12, 9, 20, 20, 16 };
+    public static double BldCost(int i, int lv) { return Math.Floor(WwData.BldBase[i] * Math.Pow(WwData.BldGrow[i], lv)); }
+
+    // ================= 宗门 =================
+    public static string[] Rank = new string[] { "草庐", "小观", "道院", "灵宗", "名门", "仙门" };
+    public static int[] RankRep = new int[] { 0, 40, 160, 500, 1400, 4000 };
+    public static string[] Surname = new string[] { "云", "林", "苏", "沈", "陆", "叶", "顾", "秦", "韩", "楚", "白", "温", "江", "柳", "宁", "方", "闻", "谢", "孟", "季" };
+    public static string[] Given = new string[] { "清", "远", "若", "尘", "明", "月", "霜", "澜", "星", "竹", "青", "岚", "舟", "鹤", "遥", "衡", "砚", "棠", "笙", "珩", "璃", "渊", "朔", "芷" };
+    public static string[] Mission = new string[] {
+        "护送商队", "采集灵药", "清剿山贼", "巡查矿脉", "探查古墓",
+        "镇压妖穴", "调停纷争", "寻访散修", "护持灵脉", "追索遗宝",
+        "斩杀凶兽", "修缮山门", "押运丹药", "绘制舆图", "驱逐邪祟"
+    };
+    public static double[] MissionDur = new double[] { 120, 300, 720, 1500, 3000 };
+    public static double MissionReq(int tier) { return 22.0 * Math.Pow(2.6, tier); }
+
+    // ================= 道心天赋（轮回树） =================
+    public static string[] Talent = new string[] {
+        "宿慧", "天生道骨", "顿悟", "破障", "灵台不灭",
+        "战意", "铁骨", "游方", "寻宝", "秘境行者",
+        "财运", "药缘", "闭关", "收徒", "传承"
+    };
+    public static string[] TalentDesc = new string[] {
+        "灵气 ×1.3/级（乘算）",
+        "每世开局功法点 +2/级",
+        "运功所得 ×1.5/级",
+        "大境界突破成功率 +3%/级",
+        "转世后直接从更高境界起步（每级 +2 小境界）",
+        "战力 ×1.25/级（乘算）",
+        "气血 ×1.25/级（乘算）",
+        "历练令上限 +1/级、恢复加快",
+        "掉落品质提升，法宝掉率 +6%/级",
+        "每日秘境钥匙 +1/级",
+        "灵石 ×1.3/级（乘算）",
+        "药材 ×1.25/级，开局赠送药材",
+        "离线上限 +2 小时/级，离线效率 +8%/级",
+        "弟子上限 +1/级，任务奖励 +10%/级",
+        "转世时保留 1 件法宝/级（按品阶最高）"
+    };
+    public static int[] TalentMax = new int[] { 30, 5, 10, 5, 5, 30, 30, 5, 5, 3, 30, 20, 8, 4, 4 };
+    public static double[] TalentBase = new double[] { 2, 3, 2, 4, 12, 2, 2, 5, 4, 10, 2, 2, 3, 6, 15 };
+    public static int[] TalentPre = new int[] { -1, 0, 0, 1, 3,  -1, 5, 5, 7, 8,  -1, 10, 10, 12, 13 };
+    public static double TalentCost(int i, int lv) { return Math.Floor(WwData.TalentBase[i] * Math.Pow(i % 5 == 0 ? 1.6 : 1.75, lv)); }
+    public static int RebirthGain(int maxStage) {
+        if (maxStage < RebirthStage) { return 0; }
+        return (int)Math.Floor(8.0 * Math.Pow(1.3, maxStage - RebirthStage) + 4.0 * (maxStage - RebirthStage));
+    }
+
+    // ================= 统计项（成就 / 每日 / 引导共用） =================
+    public const int SClicks = 0; public const int SBreaks = 1; public const int SWins = 2; public const int SBoss = 3;
+    public const int SCrafts = 4; public const int SPerfect = 5; public const int SForge = 6; public const int SMaxRefine = 7;
+    public const int SRecruit = 8; public const int SMission = 9; public const int SEvent = 10; public const int SRegion = 11;
+    public const int SSecretBest = 12; public const int STribPerfect = 13; public const int SRebirth = 14; public const int SMaxStage = 15;
+    public const int SStones = 16; public const int SPlay = 17; public const int SCodex = 18; public const int STechLv = 19;
+    public const int STalentLv = 20; public const int SDaily = 21; public const int SElite = 22; public const int SFail = 23;
+    public const int SExped = 24; public const int SFloors = 25; public const int SRefines = 26; public const int SUpgrades = 27;
+    public const int SSent = 28; public const int SAscend = 29; public const int SStat = 32;
+
+    // ================= 成就 =================
+    public static string[] Ach = new string[] {
+        "初窥门径", "勤修不辍", "吐纳万次", "筑基有成", "金丹凝结", "元婴出窍", "化神", "炼虚", "合体", "大乘",
+        "渡劫", "位列真仙", "初斩妖邪", "百战之身", "千胜不殆", "镇守克星", "丹道入门", "丹道宗师", "极品丹成", "初铸法宝",
+        "千锤百炼", "开宗立派", "桃李满园", "宗门事务", "奇遇连连", "拓荒者", "踏遍山河", "秘境探幽", "秘境深处", "天劫无伤",
+        "一世轮回", "三世修行", "十世道心", "家财万贯", "富可敌国", "博闻强识", "万物有灵", "屡败屡战", "日日精进", "飞升"
+    };
+    public static int[] AchStat = new int[] {
+        SClicks, SClicks, SClicks, SMaxStage, SMaxStage, SMaxStage, SMaxStage, SMaxStage, SMaxStage, SMaxStage,
+        SMaxStage, SMaxStage, SWins, SWins, SWins, SBoss, SCrafts, SCrafts, SPerfect, SForge,
+        SMaxRefine, SRecruit, SRecruit, SMission, SEvent, SRegion, SRegion, SSecretBest, SSecretBest, STribPerfect,
+        SRebirth, SRebirth, SRebirth, SStones, SStones, SCodex, SCodex, SFail, SDaily, SAscend
+    };
+    public static double[] AchNeed = new double[] {
+        100, 2000, 10000, 4, 8, 12, 16, 20, 24, 28,
+        32, 36, 10, 300, 3000, 10, 10, 200, 1, 1,
+        10, 3, 10, 20, 30, 5, 10, 10, 40, 1,
+        1, 3, 10, 1000000, 10000000000.0, 50, 100, 5, 7, 1
+    };
+    public static string AchDesc(int i) {
+        int k = WwData.AchStat[i]; double n = WwData.AchNeed[i]; string v = WwData.N(n);
+        if (k == SClicks) { return Tr.F("achd.clicks", "累计运功 {0} 次", v); }
+        if (k == SMaxStage) { return Tr.F("achd.stage", "修为达到{0}", WwData.RealmName((int)n)); }
+        if (k == SWins) { return Tr.F("achd.wins", "累计历练胜 {0} 场", v); }
+        if (k == SBoss) { return Tr.F("achd.boss", "击败镇守 {0} 次", v); }
+        if (k == SCrafts) { return Tr.F("achd.crafts", "累计炼丹 {0} 炉", v); }
+        if (k == SPerfect) { return Tr.T("achd.perfect", "炼出一炉极品丹药"); }
+        if (k == SForge) { return Tr.T("achd.forge", "锻造第一件法宝"); }
+        if (k == SMaxRefine) { return Tr.F("achd.refine", "将法宝淬炼至 +{0}", v); }
+        if (k == SRecruit) { return Tr.F("achd.recruit", "累计招收弟子 {0} 名", v); }
+        if (k == SMission) { return Tr.F("achd.mission", "完成宗门任务 {0} 次", v); }
+        if (k == SEvent) { return Tr.F("achd.event", "经历奇遇 {0} 次", v); }
+        if (k == SRegion) { return Tr.F("achd.region", "平定 {0} 处地域", v); }
+        if (k == SSecretBest) { return Tr.F("achd.secret", "秘境最深抵达第 {0} 层", v); }
+        if (k == STribPerfect) { return Tr.T("achd.trib", "亲渡天劫且道基未损"); }
+        if (k == SRebirth) { return Tr.F("achd.rebirth", "轮回转世 {0} 次", v); }
+        if (k == SStones) { return Tr.F("achd.stones", "累计获得灵石 {0}", v); }
+        if (k == SCodex) { return Tr.F("achd.codex", "图鉴收录达到 {0}%", v); }
+        if (k == SFail) { return Tr.F("achd.fail", "突破失败 {0} 次仍不放弃", v); }
+        if (k == SDaily) { return Tr.F("achd.daily", "完成每日功课 {0} 天", v); }
+        return Tr.T("achd.ascend", "渡过最终天劫，白日飞升");
+    }
+
+    // ================= 每日功课 =================
+    public static string[] Daily = new string[] { "运功 60 次", "历练胜 40 场", "炼丹 3 炉", "完成 1 次探索", "派遣宗门任务 2 次", "秘境闯过 3 层", "突破 2 次", "淬炼法宝 2 次", "经历奇遇 3 次", "修缮洞府 3 次" };
+    public static int[] DailyStat = new int[] { SClicks, SWins, SCrafts, SExped, SSent, SFloors, SBreaks, SRefines, SEvent, SUpgrades };
+    public static int[] DailyNeed = new int[] { 60, 40, 3, 1, 2, 3, 2, 2, 3, 3 };
+    public static int[] DailyStage = new int[] { 0, 0, 2, 4, 4, 8, 0, 4, 4, 0 };
+
+    // ================= 修行指引 =================
+    // kind: 0 统计项 arg  1 境界≥  2 功法 arg 等级≥  3 洞府 arg 等级≥
+    public static string[] QTitle = new string[] {
+        "初入山门", "第一次破境", "习得法门", "下山历练", "斩妖除魔",
+        "布下聚灵阵", "炼气后期", "开炉炼丹", "剑意初成", "炼气圆满",
+        "筑基", "初探山径", "铸剑", "开宗收徒", "宗门差事",
+        "平定青石山径", "筑基圆满", "初渡天劫", "秘境探幽", "元婴出窍", "再入轮回"
+    };
+    public static string[] QDesc = new string[] {
+        "点击「运功」（或按空格）吐纳 10 次。",
+        "灵气盈满后点击「突破」，晋入炼气中期。",
+        "打开「功法」页签，修习吐纳诀。",
+        "进入「历练」，点「开始清剿」打赢 1 场。",
+        "累计历练胜利 8 场，收集灵石与药材。",
+        "打开「洞府」，布下聚灵阵。",
+        "修为达到炼气后期。",
+        "在「丹房」炼成一炉丹药（亲自控火品质更高）。",
+        "把基础剑式修到 2 级。",
+        "修为达到炼气圆满。",
+        "大境界突破须过心魔关：突破至筑基初期。",
+        "在「历练」切到探索，走完一次山径探索。",
+        "在「法宝」锻造第一件法宝。",
+        "在「宗门」招收第一名弟子。",
+        "派遣弟子完成一项宗门任务。",
+        "清剿后挑战镇守，或在探索终点击败镇守。",
+        "修为达到筑基圆满。",
+        "结丹须渡天劫：点击落雷前的雷印化解它。",
+        "在「秘境」闯过 3 层。",
+        "突破至元婴初期。",
+        "元婴后可在「轮回」转世，获得道心。"
+    };
+    public static int[] QKind = new int[] { 0, 1, 2, 0, 0, 3, 1, 0, 2, 1, 1, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0 };
+    public static int[] QArg = new int[] { SClicks, 0, 0, SWins, SWins, 0, 0, SCrafts, 6, 0, 0, SExped, SForge, SRecruit, SMission, SRegion, 0, 0, SSecretBest, 0, SRebirth };
+    public static int[] QNeed = new int[] { 10, 1, 1, 1, 8, 1, 2, 1, 2, 3, 4, 1, 1, 1, 1, 1, 7, 8, 3, 12, 1 };
+    public static double[] QStones = new double[] { 20, 30, 40, 40, 80, 60, 120, 120, 150, 200, 400, 500, 600, 800, 1000, 2000, 3000, 6000, 10000, 20000, 0 };
+    // 指引聚焦：0 运功 1 突破 2+ 页签号(2=历练 …)
+    public static int[] QFocus = new int[] { 0, 1, 4, 2, 2, 7, 1, 6, 4, 1, 1, 2, 5, 8, 8, 2, 1, 1, 3, 1, 9 };
+
+    // ================= 探索奇遇 =================
+    public static string[] Ev = new string[] {
+        "古洞残碑", "受伤的灵狐", "行脚散修", "林间灵泉", "心魔幻境",
+        "前人遗蜕", "劫修拦路", "雷击古木", "迷雾岔路", "石桌残局",
+        "山神小庙", "坍塌药圃", "妖兽巢穴", "落难商队", "星光陨坑",
+        "无字石碑", "醉卧老者", "血色花海", "镜湖倒影", "孤峰钟声"
+    };
+    public static string[] EvText = new string[] {
+        "崖壁上刻着半篇剑痕，似有残留的剑意流转。",
+        "一只灵狐后腿中了兽夹，呜咽着望向你。",
+        "一名散修背着竹篓摆摊，声称有失传丹方出售。",
+        "林间一汪清泉，灵气氤氲，泉底似有光华。",
+        "眼前景物扭曲，往昔执念化作人形拦住去路。",
+        "石室中端坐一具枯骨，衣袂未朽，身侧有一只木匣。",
+        "三名劫修横刀立马：「留下灵石，饶你不死。」",
+        "一株被天雷劈开的古木，焦痕中嵌着闪光的碎石。",
+        "浓雾中出现两条岔路，左侧隐有兽吼，右侧寂静无声。",
+        "石桌上摆着一局未完的棋，对面空无一人。",
+        "破败小庙里供着一尊无名山神，香炉早已冷却。",
+        "前人开辟的药圃已经坍塌，杂草中仍有几株灵药。",
+        "山洞里传来幼兽的叫声，洞口散落着骸骨。",
+        "一支商队的车轴断了，护卫个个带伤。",
+        "一颗陨星砸出的深坑，坑底星砂仍在发光。",
+        "一块光滑无字的石碑，凝视久了，似乎在看你。",
+        "路边老者抱着酒葫芦酣睡，鼾声里带着雷音。",
+        "漫山血色花海，花香令人昏沉，花心却有灵蕊。",
+        "湖面如镜，倒影中的你却在对你微笑。",
+        "孤峰顶上悬着一口古钟，无风自鸣。"
+    };
+    // 每事件三个选项（空串表示没有）
+    public static string[] EvOpt = new string[] {
+        "参悟剑痕", "拓印离去", "以剑意相和",
+        "救治灵狐", "取走兽夹", "视而不见",
+        "购买丹方", "讨价还价", "离开",
+        "饮泉疗伤", "装瓶带走", "潜入泉底",
+        "拔剑斩之", "静坐观心", "绕道而行",
+        "叩拜前辈", "打开木匣", "离开",
+        "迎战", "破财消灾", "以言相激",
+        "采集碎石", "引雷淬体", "离开",
+        "走左边", "走右边", "原路返回",
+        "落子对弈", "推演棋理", "离开",
+        "上香祈福", "修缮小庙", "离开",
+        "仔细采摘", "连根移走", "离开",
+        "闯入巢穴", "悄悄取卵", "离开",
+        "出手相助", "护送一程", "离开",
+        "收集星砂", "坑底打坐", "离开",
+        "凝神对视", "以掌拍碑", "离开",
+        "陪饮一杯", "轻声唤醒", "离开",
+        "屏息采蕊", "以火焚之", "离开",
+        "对影一笑", "挥剑斩影", "离开",
+        "撞钟三下", "静听钟声", "离开"
+    };
+
+    // ================= 秘境 =================
+    public static string[] Secret = new string[] { "剑冢", "百草秘谷", "雷海遗迹" };
+    public static string[] SecretDesc = new string[] {
+        "万剑埋骨之地，剑灵凶戾。多出兽核与法剑。",
+        "灵药疯长的山谷，草木成精。多出药材与丹方。",
+        "上古雷修的道场，雷光不息。多出雷纹石与灵玉髓。"
+    };
+    public static int[] SecretStage = new int[] { 8, 12, 16 };
+    public static int[] SecretColor = new int[] { 0xFFB8C8D8, 0xFF7FD36B, 0xFFB8A0FF };
+    public static string[] ModName = new string[] { "剑意沸腾", "灵雾弥漫", "雷云压境", "草木复苏", "煞气冲霄", "风平浪静" };
+    public static string[] ModDesc = new string[] { "敌我伤害 +30%", "敌方气血 +40%，掉落 ×1.5", "雷纹石掉落 ×2", "药材掉落 ×2", "敌方伤害 +40%，灵石 ×2", "敌方气血 -20%" };
+
+    // ================= 格式化 =================
+    public static string N(double v) {
+        if (v < 0) { return "-" + WwData.N(-v); }
+        if (v < 10000) { return Convert.ToString((long)Math.Floor(v)); }
+        // 万进位（中日韩）或千进位（其余语言），单位由语言包给出
+        if (Tr.T("num.myriad", "1") == "1") {
+            if (v < 100000000) { return Tr.F("num.e4", "{0}万", WwData.Dec(v / 10000.0)); }
+            if (v < 1000000000000.0) { return Tr.F("num.e8", "{0}亿", WwData.Dec(v / 100000000.0)); }
+            if (v < 1e16) { return Tr.F("num.e12", "{0}兆", WwData.Dec(v / 1000000000000.0)); }
+            return Tr.F("num.e16", "{0}京", WwData.Dec(v / 1e16));
+        }
+        if (v < 1000000) { return Tr.F("num.e3", "{0}千", WwData.Dec(v / 1000.0)); }
+        if (v < 1000000000) { return Tr.F("num.e6", "{0}百万", WwData.Dec(v / 1000000.0)); }
+        if (v < 1000000000000.0) { return Tr.F("num.e9", "{0}十亿", WwData.Dec(v / 1000000000.0)); }
+        if (v < 1e15) { return Tr.F("num.e12b", "{0}万亿", WwData.Dec(v / 1000000000000.0)); }
+        return Tr.F("num.e15", "{0}千万亿", WwData.Dec(v / 1e15));
+    }
+    public static string Dec(double v) {
+        if (v >= 100) { return Convert.ToString((long)Math.Floor(v)); }
+        int t = (int)Math.Floor(v * 10);
+        return Convert.ToString(t / 10) + "." + Convert.ToString(t % 10);
+    }
+    public static string Pct(double p) { return Convert.ToString((int)Math.Round(p * 100)) + "%"; }
+    public static string Dur(double sec) {
+        int s = (int)sec;
+        if (s < 60) { return Tr.F("time.s", "{0} 秒", Convert.ToString(s)); }
+        if (s < 3600) { return Tr.F("time.ms", "{0} 分 {1} 秒", Convert.ToString(s / 60), Convert.ToString(s % 60)); }
+        return Tr.F("time.hm", "{0} 小时 {1} 分", Convert.ToString(s / 3600), Convert.ToString((s % 3600) / 60));
+    }
+    public static string Clock(double sec) {
+        int s = (int)Math.Ceiling(sec);
+        if (s < 0) { s = 0; }
+        int m = s / 60; int r = s % 60;
+        if (m >= 60) { return Convert.ToString(m / 60) + ":" + WwData.Two(m % 60) + ":" + WwData.Two(r); }
+        return Convert.ToString(m) + ":" + WwData.Two(r);
+    }
+    static string Two(int v) { return v < 10 ? "0" + Convert.ToString(v) : Convert.ToString(v); }
+}

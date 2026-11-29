@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Kit;
+
+// 云阶问道 —— 水墨风程序化美术（第二部分）：山水、仙鹤、楼阁、法宝/材料图标、雷电、符印、地图标记。
+public class WwInk {
+    // ---- 水墨山水背景（tint 为当前境界或地域主色；storm 0..1 劫云） ----
+    public static void Land(double t, int tint, double storm) {
+        int top = G.Lerp(0xFF16302F, 0xFF100C1C, storm);
+        int bot = G.Lerp(0xFF060B0C, 0xFF040308, storm);
+        G.VGrad(-G.ox, -G.oy, G.stageW, G.stageH, top, bot);
+        G.Glow(1000, 130, 460, G.Lerp(G.Lerp(0xFF5B8F86, tint, 0.35), 0xFF3A2A60, storm), 60);
+        if (storm < 0.5) {
+            G.Circle(1010, 120, 50, 0x26F4ECD0);
+            G.Circle(1010, 120, 40, 0x38F4ECD0);
+            G.Circle(1022, 112, 34, G.A(top, 0.35));
+        }
+        WwInk.Range(t * 3, 400, 140, G.Lerp(0xFF1E3A3C, 0xFF201A32, storm), 0.010, 1.7);
+        WwInk.Mist(t, 420, 0x1ECFE8E2);
+        WwInk.Range(t * 6 + 200, 500, 120, G.Lerp(0xFF152A2C, 0xFF171226, storm), 0.015, 2.3);
+        WwInk.Mist(t * 1.4 + 300, 530, 0x18CFE8E2);
+        WwInk.Range(t * 11 + 500, 610, 100, G.Lerp(0xFF0C1819, 0xFF0C0A14, storm), 0.022, 3.1);
+        for (int i = 0; i < 3; i++) {
+            double cx = ((t * (14 + i * 5) + i * 520) % 1800) - 260;
+            double cy = 150 + i * 55 + Math.Sin(t * 0.5 + i) * 10;
+            WwInk.Crane(cx, cy, 0.5 + 0.15 * i, t + i * 1.3, G.A(0xFFE8E4D8, 0.5 - i * 0.1));
+        }
+    }
+    static void Range(double off, double baseY, double amp, int col, double f, double seed) {
+        double x = -G.ox - 8;
+        double end = G.W + G.ox + 8;
+        while (x < end) {
+            double u = x + off;
+            double h = Math.Sin(u * f + seed) * 0.55 + Math.Sin(u * f * 2.3 + seed * 1.7) * 0.3 + Math.Sin(u * f * 5.1 + seed * 2.9) * 0.15;
+            double top = baseY - amp * (0.5 + 0.5 * h);
+            G.Rect(x, top, 4.5, G.H + G.oy - top, col);
+            // 山脊高光（墨色浓淡）
+            G.Rect(x, top, 4.5, 2, G.A(0xFFCFE8E2, 0.05));
+            x += 4;
+        }
+    }
+    static void Mist(double t, double y, int col) {
+        for (int i = 0; i < 5; i++) {
+            double cx = ((t * 9 + i * 330) % 1700) - 200;
+            G.Glow(cx, y + Math.Sin(i * 2.1) * 20, 200, col, 34);
+        }
+    }
+    public static void Crane(double x, double y, double s, double t, int col) {
+        double f = Math.Sin(t * 4) * 14 * s;
+        G.Line(x - 30 * s, y - f, x, y, col, 2.2 * s);
+        G.Line(x, y, x + 26 * s, y - f * 0.8, col, 2.2 * s);
+        G.Line(x - 4 * s, y + 1 * s, x + 14 * s, y + 3 * s, col, 1.6 * s);
+        G.Circle(x + 15 * s, y + 3 * s, 1.6 * s, 0xFFE0645A);
+    }
+    // ---- 毛笔笔触（两端渐细的粗线） ----
+    public static void Brush(double x0, double y0, double x1, double y1, double w, int col) {
+        int n = 8;
+        for (int i = 0; i < n; i++) {
+            double a = (double)i / n; double b = (double)(i + 1) / n;
+            double m = (a + b) / 2;
+            double ww = w * (0.35 + 0.65 * Math.Sin(m * Math.PI));
+            G.Line(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, x0 + (x1 - x0) * b, y0 + (y1 - y0) * b, col, ww);
+        }
+    }
+    // ---- 宣纸卷轴面板 ----
+    public static void Scroll(double x, double y, double w, double h) {
+        G.Shadow(x, y + 6, w, h, 6, 20, 0xC0000000);
+        G.RGrad(x, y, w, h, 6, 0xFFEDE2C8, 0xFFD9CBA8);
+        for (int i = 0; i < 6; i++) { G.Rect(x + 10, y + 20 + i * (h - 40) / 6, w - 20, 1, 0x10000000); }
+        G.RRect(x - 10, y - 6, w + 20, 14, 7, 0xFF5A3A22);
+        G.RRect(x - 10, y + h - 8, w + 20, 14, 7, 0xFF5A3A22);
+        G.RStroke(x + 8, y + 14, w - 16, h - 28, 4, 0x40704A2A, 1.2);
+    }
+    // ---- 楼阁（洞府建筑） ----
+    public static void Pavilion(double cx, double by, double s, int lv, int col, double t) {
+        if (lv <= 0) {
+            G.RRect(cx - 30 * s, by - 6 * s, 60 * s, 6 * s, 2 * s, 0x50808A80);
+            G.TextC(cx, by - 18 * s, Tr.T("art.001", "空地"), 0x60A8B8B0, 12 * s, false);
+            return;
+        }
+        int floors = 1 + (lv >= 5 ? 1 : 0) + (lv >= 15 ? 1 : 0);
+        double y = by;
+        G.RRect(cx - 40 * s, y - 8 * s, 80 * s, 8 * s, 2 * s, 0xFF4A4038);
+        for (int f = 0; f < floors; f++) {
+            double fw = (56 - f * 10) * s; double fh = 26 * s;
+            G.Rect(cx - fw / 2, y - 8 * s - fh, fw, fh, 0xFF5A2A22);
+            G.Rect(cx - fw / 2 + 4 * s, y - 8 * s - fh + 4 * s, fw - 8 * s, fh - 4 * s, G.A(col, 0.25 + 0.15 * Math.Sin(t * 2 + f)));
+            for (int p = 0; p < 4; p++) { G.Rect(cx - fw / 2 + p * (fw - 4 * s) / 3, y - 8 * s - fh, 4 * s, fh, 0xFF3A1A14); }
+            double ry = y - 8 * s - fh;
+            WwArt.Tri(cx - fw / 2 - 16 * s, ry + 2 * s, cx + fw / 2 + 16 * s, ry + 2 * s, cx, ry - 18 * s, 0xFF1E2A2C);
+            WwArt.Tri(cx - fw / 2 - 20 * s, ry + 4 * s, cx - fw / 2 - 8 * s, ry - 2 * s, cx - fw / 2 - 22 * s, ry - 6 * s, 0xFF1E2A2C);
+            WwArt.Tri(cx + fw / 2 + 20 * s, ry + 4 * s, cx + fw / 2 + 8 * s, ry - 2 * s, cx + fw / 2 + 22 * s, ry - 6 * s, 0xFF1E2A2C);
+            G.Rect(cx - fw / 2 - 14 * s, ry, fw + 28 * s, 2 * s, 0xFFC9A44A);
+            y = ry - 4 * s;
+        }
+        G.Circle(cx, y - 14 * s, 3 * s, 0xFFC9A44A);
+        G.Glow(cx, by - 30 * s, 60 * s, col, (int)(20 + Math.Min(60, lv * 3)));
+    }
+    // ---- 弟子小人 ----
+    public static void Disciple(double cx, double cy, double s, int col, double t) {
+        double b = Math.Sin(t * 2 + cx) * 1.5 * s;
+        WwArt.Tri(cx - 8 * s, cy - 10 * s + b, cx + 8 * s, cy - 10 * s + b, cx - 13 * s, cy + 16 * s, col);
+        WwArt.Tri(cx + 8 * s, cy - 10 * s + b, cx + 13 * s, cy + 16 * s, cx - 13 * s, cy + 16 * s, col);
+        G.Circle(cx, cy - 16 * s + b, 6 * s, 0xFFE8CBA8);
+        G.Circle(cx, cy - 20 * s + b, 6 * s, 0xFF151A1D);
+        G.Circle(cx, cy - 26 * s + b, 3 * s, 0xFF151A1D);
+    }
+    // ---- 法宝图标 ----
+    public static void Item(int slot, int tier, int quality, double cx, double cy, double s, double t) {
+        int c = WwData.TierColor[tier];
+        int q = WwData.QualityColor[quality];
+        G.Glow(cx, cy, 30 * s, q, (int)(50 + 30 * quality + 20 * Math.Sin(t * 3 + tier)));
+        if (slot == 0) {
+            G.Line(cx - 14 * s, cy + 14 * s, cx + 14 * s, cy - 14 * s, 0xFFE6F4F2, 4 * s);
+            G.Line(cx - 12 * s, cy + 12 * s, cx + 14 * s, cy - 14 * s, G.A(c, 0.9), 1.6 * s);
+            G.Line(cx - 18 * s, cy + 8 * s, cx - 8 * s, cy + 18 * s, 0xFFC9A44A, 3 * s);
+            G.Line(cx - 20 * s, cy + 20 * s, cx - 14 * s, cy + 14 * s, 0xFF6B4A2E, 3 * s);
+        } else if (slot == 1) {
+            WwArt.Tri(cx - 7 * s, cy - 15 * s, cx + 7 * s, cy - 15 * s, cx - 16 * s, cy + 15 * s, c);
+            WwArt.Tri(cx + 7 * s, cy - 15 * s, cx + 16 * s, cy + 15 * s, cx - 16 * s, cy + 15 * s, c);
+            WwArt.Tri(cx - 7 * s, cy - 15 * s, cx - 2 * s, cy - 15 * s, cx - 19 * s, cy - 2 * s, G.Lerp(c, 0xFF000000, 0.3));
+            WwArt.Tri(cx + 7 * s, cy - 15 * s, cx + 2 * s, cy - 15 * s, cx + 19 * s, cy - 2 * s, G.Lerp(c, 0xFF000000, 0.3));
+            G.Line(cx - 13 * s, cy + 2 * s, cx + 13 * s, cy + 2 * s, 0xFFC9A44A, 2 * s);
+            G.Line(cx, cy - 15 * s, cx, cy + 15 * s, G.A(0xFF000000, 0.25), 1.2 * s);
+        } else if (slot == 2) {
+            G.Line(cx, cy - 18 * s, cx, cy - 8 * s, 0xFFC9A44A, 1.5 * s);
+            G.Circle(cx, cy + 2 * s, 11 * s, G.Lerp(c, 0xFF000000, 0.35));
+            G.Circle(cx, cy + 2 * s, 9 * s, c);
+            G.Circle(cx, cy + 2 * s, 3.5 * s, G.Lerp(c, 0xFF000000, 0.5));
+            G.Line(cx - 3 * s, cy + 12 * s, cx - 5 * s, cy + 20 * s, 0xFFE0645A, 1.5 * s);
+            G.Line(cx + 3 * s, cy + 12 * s, cx + 5 * s, cy + 20 * s, 0xFFE0645A, 1.5 * s);
+        } else {
+            G.RRect(cx - 13 * s, cy - 6 * s, 26 * s, 20 * s, 3 * s, G.Lerp(c, 0xFF000000, 0.3));
+            G.RRect(cx - 12 * s, cy - 8 * s, 24 * s, 18 * s, 3 * s, c);
+            G.RRect(cx - 5 * s, cy - 18 * s, 10 * s, 10 * s, 2 * s, G.Lerp(c, 0xFFFFFFFF, 0.2));
+            G.Circle(cx, cy - 20 * s, 3 * s, 0xFFE0645A);
+            G.RStroke(cx - 8 * s, cy - 5 * s, 16 * s, 12 * s, 1, G.A(0xFF8A1A14, 0.8), 1.3 * s);
+        }
+    }
+    public static void Mat(int m, double cx, double cy, double s) {
+        int c = WwData.MatColor[m];
+        int d = G.Lerp(c, 0xFF000000, 0.45);
+        if (m == 0) {
+            G.RRect(cx - 10 * s, cy - 6 * s, 20 * s, 12 * s, 2 * s, d);
+            G.RRect(cx - 9 * s, cy - 8 * s, 18 * s, 10 * s, 2 * s, c);
+            G.Rect(cx - 7 * s, cy - 6 * s, 10 * s, 2 * s, 0x80FFFFFF);
+        } else if (m == 1) {
+            G.Circle(cx, cy, 9 * s, d);
+            G.Circle(cx - 1 * s, cy - 1 * s, 7.5 * s, c);
+            G.Circle(cx - 3 * s, cy - 3 * s, 2.5 * s, 0xB0FFFFFF);
+        } else if (m == 2) {
+            G.Diamond(cx, cy, 10 * s, d);
+            G.Diamond(cx, cy - 1 * s, 8 * s, c);
+            G.Diamond(cx - 2 * s, cy - 3 * s, 2.5 * s, 0xC0FFFFFF);
+        } else {
+            WwArt.Tri(cx - 9 * s, cy + 8 * s, cx + 9 * s, cy + 8 * s, cx, cy - 10 * s, d);
+            WwArt.Tri(cx - 7 * s, cy + 6 * s, cx + 7 * s, cy + 6 * s, cx, cy - 7 * s, c);
+            G.Line(cx - 3 * s, cy - 2 * s, cx + 2 * s, cy + 1 * s, 0xFFFFF4B0, 1.3 * s);
+            G.Line(cx + 2 * s, cy + 1 * s, cx - 1 * s, cy + 5 * s, 0xFFFFF4B0, 1.3 * s);
+        }
+    }
+    // ---- 雷电：折线 + 光晕 ----
+    public static void Bolt(double x0, double y0, double x1, double y1, int seed, int col, double w) {
+        KRng r = new KRng(seed);
+        int n = 9;
+        double px = x0; double py = y0;
+        for (int i = 1; i <= n; i++) {
+            double u = (double)i / n;
+            double nx = x0 + (x1 - x0) * u + (i < n ? (r.Unit() - 0.5) * 60 : 0);
+            double ny = y0 + (y1 - y0) * u;
+            G.Line(px, py, nx, ny, G.A(col, 0.35), w * 3.5);
+            G.Line(px, py, nx, ny, 0xFFFFFFFF, w);
+            if (i == 4 || i == 6) {
+                double bx = nx + (r.Unit() - 0.5) * 120; double byy = ny + 50 + r.Unit() * 40;
+                G.Line(nx, ny, bx, byy, G.A(col, 0.7), w * 0.6);
+            }
+            px = nx; py = ny;
+        }
+        G.Glow(x1, y1, 80, col, 200);
+    }
+    // ---- 符印（天劫小游戏的雷印） ----
+    public static void Sigil(double cx, double cy, double r, double prog, double t, int col) {
+        G.Glow(cx, cy, r * 1.8, col, (int)(80 + 120 * prog));
+        G.Circle(cx, cy, r, G.A(0xFF0A0614, 0.75));
+        G.Ring(cx, cy, r, col, 2.5);
+        G.Ring(cx, cy, r * 0.7, G.A(col, 0.6), 1.5);
+        for (int i = 0; i < 6; i++) {
+            double a = t * 2 + i * Math.PI / 3;
+            G.Circle(cx + Math.Cos(a) * r * 0.85, cy + Math.Sin(a) * r * 0.85, 2.2, col);
+        }
+        G.TextC(cx, cy, Tr.T("art.002", "雷"), 0xFFFFF4FF, r * 0.75, true);
+        // 收缩的倒计时圈
+        double rr = r * (1.0 + 1.6 * (1 - prog));
+        G.Ring(cx, cy, rr, G.A(0xFFFFE36A, 0.4 + 0.6 * prog), 2);
+    }
+    // ---- 地图节点 ----
+    public static string NodeGlyph(int type) {
+        string[] g = new string[] { Tr.T("art.003", "起"), Tr.T("art.004", "斗"), Tr.T("art.005", "奇"), Tr.T("art.006", "宝"), Tr.T("art.007", "憩"), Tr.T("art.008", "精"), Tr.T("art.009", "王") };
+        return g[type];
+    }
+    public static int NodeColor(int type) {
+        int[] c = new int[] { 0xFF8FA6A0, 0xFFD8C8A8, 0xFF8FC8FF, 0xFFF2CE73, 0xFF7FD36B, 0xFFFF9C7A, 0xFFE0645A };
+        return c[type];
+    }
+    public static void Stars(double x, double y, int n, int max, double size) {
+        for (int i = 0; i < max; i++) {
+            G.TextC(x + i * size * 1.05, y, "★", i < n ? 0xFFFFD36A : 0x403C4A48, size, false);
+        }
+    }
+    public static void Lock(double cx, double cy, double s, int col) {
+        G.Ring(cx, cy - 5 * s, 5 * s, col, 2 * s);
+        G.RRect(cx - 7 * s, cy - 3 * s, 14 * s, 11 * s, 2 * s, col);
+    }
+    // 灵根徽记
+    public static void RootBadge(int root, int grade, double cx, double cy, double r, double t) {
+        int c = WwData.RootColor[root];
+        G.Glow(cx, cy, r * 2.2, c, (int)(60 + 30 * grade + 20 * Math.Sin(t * 2)));
+        G.Circle(cx, cy, r, G.Lerp(c, 0xFF000000, 0.55));
+        G.Ring(cx, cy, r, c, 2);
+        if (grade >= 2) { G.Ring(cx, cy, r + 4, G.A(c, 0.6), 1.2); }
+        string[] g = new string[] { Tr.T("art.010", "金"), Tr.T("art.011", "木"), Tr.T("art.012", "水"), Tr.T("art.013", "火"), Tr.T("art.014", "土") };
+        G.TextC(cx, cy, g[root], 0xFFFFF4E0, r * 1.05, true);
+    }
+}

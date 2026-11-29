@@ -1,0 +1,813 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Kit;
+
+// 云阶问道 —— 中栏八个页签：历练 秘境 功法 法宝 丹房 洞府 宗门 轮回。
+public class WwTabs {
+    public const double X0 = 370; public const double X1 = 998; public const double Y0 = 136; public const double Y1 = 696;
+    public const double TabW = 74;
+    public const double BX = 370; public const double BY = 280; public const double BW = 628; public const double BH = 280;
+    public const double HeroX = 520; public const double FoeX = 840; public const double FigY = 430;
+    public const double FurnX = 480; public const double FurnY = 380; public const double HerbY = 162;
+    public static int[] BranchCol = new int[] { 0xFF7FD6BE, 0xFFFFB27A, 0xFF9FB8FF };
+    public static string Name(int i) { string[] n = new string[] { Tr.T("tab.001", "历练"), Tr.T("tab.002", "秘境"), Tr.T("tab.003", "功法"), Tr.T("tab.004", "法宝"), Tr.T("tab.005", "丹房"), Tr.T("tab.006", "洞府"), Tr.T("tab.007", "宗门"), Tr.T("ui.022", "轮回") }; return n[i]; }
+
+    public static double TabX(int i) { return 374 + i * (TabW + 4); }
+    public static double HerbChipX(int h) { return 370 + h * 105; }
+    public static bool TabOpen(WwApp a, int i) {
+        WwGame g = a.g; bool re = g.rebirths > 0;
+        if (i == 0) { return true; }
+        if (i == 1) { return g.maxStage >= 8; }
+        if (i == 2 || i == 5) { return g.maxStage >= 1 || re; }
+        if (i == 4) { return g.maxStage >= 2 || re; }
+        if (i == 3 || i == 6) { return g.maxStage >= 4 || re; }
+        return g.maxStage >= 12 || re;
+    }
+    public static string TabLockText(int i) {
+        string[] t = new string[] { "", Tr.T("tab.008", "结丹后开启秘境"), Tr.T("tab.009", "炼气中期开启功法"), Tr.T("tab.010", "筑基后开启法宝"), Tr.T("tab.011", "炼气后期开启丹房"), Tr.T("tab.012", "炼气中期开启洞府"), Tr.T("tab.013", "筑基后开启宗门"), Tr.T("tab.014", "元婴后开启轮回") };
+        return t[i];
+    }
+
+    public static void Center(WwApp a) {
+        WwArt.Panel(WwApp.CX, WwApp.CY, WwApp.CW, WwApp.CH);
+        for (int i = 0; i < 8; i++) {
+            double x = TabX(i); double y = WwApp.CY + 10;
+            bool on = a.tab == i; bool open = TabOpen(a, i);
+            bool hov = Ui.Hit(x, y, TabW, 40);
+            G.RRect(x, y, TabW, 40, 10, on ? 0xFF2F6A5E : (hov && open ? 0xFF1C3538 : 0xFF11211F));
+            if (on) { G.RStroke(x, y, TabW, 40, 10, WwArt.JadeHi, 1.5); G.Rect(x + 14, y + 36, TabW - 28, 2, WwArt.Gold); }
+            if (open) { WwUi.TC(x + TabW / 2, y + 19, WwTabs.Name(i), on ? 0xFFFFF4DC : (hov ? WwArt.Paper : WwArt.Dim), 17, true, TabW - 8); }
+            else { WwInk.Lock(x + TabW / 2, y + 18, 1.0, 0xFF3F504C); }
+            G.TextC(x + 9, y + 9, Convert.ToString(i + 1), 0x506F8A84, 10, false);
+            if (hov && !open) { Ui.Tip(x, y + 46, WwL.Fmt(Tr.T("tab.015", "{0}（未开启）"), WwTabs.Name(i)), TabLockText(i)); }
+            if (Ui.Click(x, y, TabW, 40)) { a.SetTab(i); }
+        }
+        // 页签切换：横移 + 淡入
+        double e = Ease.OutCubic(a.tabT / 0.28);
+        double off = (1 - e) * 26;
+        G.tx = G.tx + off * G.k;
+        if (a.tab == 0) { WwTabs.Fight(a); }
+        else if (a.tab == 1) { WwTabs.Secret(a); }
+        else if (a.tab == 2) { WwTabs.Tech(a); }
+        else if (a.tab == 3) { WwTabs.Gear(a); }
+        else if (a.tab == 4) { WwTabs.Alchemy(a); }
+        else if (a.tab == 5) { WwTabs.Cave(a); }
+        else if (a.tab == 6) { WwTabs.Sect(a); }
+        else { WwTabs.Rebirth(a); }
+        G.tx = G.tx - off * G.k;
+        if (e < 1) { G.Rect(X0 - 4, Y0 - 2, X1 - X0 + 8, Y1 - Y0 + 4, G.A(0xFF0F1D1F, (1 - e) * 0.85)); }
+    }
+
+    // ---- 通用小部件 ----
+    public static void Card(double x, double y, double w, double h, int edge, bool hov) {
+        G.RRect(x, y, w, h, 10, hov ? 0xFF15282A : 0xFF0F1D1F);
+        G.RStroke(x, y, w, h, 10, G.A(edge, hov ? 0.75 : 0.35), hov ? 1.5 : 1);
+    }
+    public static void HpBar(double x, double y, double w, double frac, string name, string v, int nameCol) {
+        WwUi.TL(x, y, name, nameCol, 14, true, w * 0.62);
+        WwUi.TR(x + w, y, v, 0xFFFFB0B0, 12, false, w * 0.36);
+        WwArt.Bar(x, y + 12, w, 9, frac, 0xFFB83A3A, 0xFFFF8F8F);
+    }
+    public static void MatRow(WwGame g, double x, double y) {
+        for (int m = 0; m < 4; m++) {
+            double cx = x + m * 98;
+            WwInk.Mat(m, cx + 10, y, 1.0);
+            WwUi.TL(cx + 24, y, WwL.Mat(m) + " " + WwData.N(g.mats[m]), WwData.MatColor[m], 13, true, 72);
+        }
+    }
+
+    // ---- 战斗场景 ----
+    public static void Battle(WwApp a, int zone, string title) {
+        WwGame g = a.g; WwBattle b = g.battle;
+        int zc = WwData.ZoneColor[zone];
+        G.RGrad(BX, BY, BW, BH, 12, G.Lerp(zc, 0xFF0A1416, 0.8), 0xFF071012);
+        for (int i = 0; i < 26; i++) {
+            double x = BX + 8 + i * 24;
+            double h = 30 + 26 * Math.Sin(i * 0.9 + zone) + 16 * Math.Sin(i * 2.3);
+            G.Rect(x, BY + 200 - h, 25, h, G.A(G.Lerp(zc, 0xFF000000, 0.6), 0.5));
+        }
+        G.Rect(BX, BY + 200, BW, 2, G.A(zc, 0.4));
+        G.Rect(BX, BY + 202, BW, BH - 202 - 6, 0x30000000);
+        G.RStroke(BX, BY, BW, BH, 12, 0x503C6A62, 1);
+        WwUi.TC(BX + BW / 2, BY + 18, title, G.A(zc, 0.95), 15, true, 600);
+        WwArt.Swordsman(HeroX, FigY - 10, 1.0, a.time, b.hitAnim, g.stage / 4);
+        WwTabs.HpBar(BX + 20, BY + 40, 210, g.hp / g.MaxHp(), WwL.Fmt(Tr.T("tab.016", "我 · {0}"), WwData.RealmName(g.stage)), WwData.N(g.hp), WwArt.Paper);
+        if (b.active) {
+            double sh = b.foeHitAnim > 0 ? Math.Sin(b.foeHitAnim * 40) * 4 : 0;
+            double sc = b.kind == 2 ? 1.1 : (b.kind == 1 ? 1.0 : 0.88);
+            WwArt.Foe(WwData.FoeShape[b.foe], FoeX + sh, FigY - 20, sc, zc, a.time, b.hitAnim, b.kind == 2);
+            string tag = b.kind == 2 ? Tr.T("tab.017", "镇守 ") : (b.kind == 1 ? Tr.T("tab.018", "精英 ") : "");
+            WwTabs.HpBar(BX + BW - 230, BY + 40, 210, b.foeHp / b.foeMax, tag + WwL.Foe(b.foe), WwData.N(Math.Max(0, b.foeHp)), b.kind > 0 ? 0xFFFFB27A : WwArt.Paper);
+            if (b.heavyWarn > 0) {
+                WwUi.TC(FoeX, FigY - 128, Tr.T("tab.019", "蓄力重击！"), G.A(0xFFFF5A4A, 0.5 + 0.5 * Math.Sin(a.time * 20)), 18, true, 260);
+                G.Ring(FoeX, FigY - 20, 90 - 40 * b.heavyWarn, G.A(0xFFFF5A4A, b.heavyWarn), 3);
+            }
+        } else {
+            WwUi.TC(FoeX, FigY - 40, g.farming || g.secActive ? Tr.T("tab.020", "调息中……") : Tr.T("tab.021", "尚未迎敌"), WwArt.Dim, 18, true, 260);
+        }
+    }
+
+    // ======================= 历练 =======================
+    static void Fight(WwApp a) {
+        WwGame g = a.g;
+        // 地域
+        for (int z = 0; z < 10; z++) {
+            double x = X0 + (z % 5) * 126; double y = Y0 + (z / 5) * 46;
+            bool open = z < g.zoneOpen;
+            bool on = (g.expActive ? g.expZone : a.selZone) == z;
+            bool hov = open && Ui.Hit(x, y, 120, 42);
+            int zc = WwData.ZoneColor[z];
+            G.RRect(x, y, 120, 42, 9, on ? G.Lerp(zc, 0xFF000000, 0.55) : (hov ? 0xFF1C3538 : 0xFF0F1D1F));
+            G.RStroke(x, y, 120, 42, 9, on ? zc : G.A(zc, 0.3), on ? 2 : 1);
+            if (open) {
+                WwUi.TL(x + 9, y + 14, WwL.Zone(z), on ? 0xFFFFF4DC : WwArt.Paper, 14, true, 104);
+                string st = g.cleared[z] == 1 && g.kills[z] >= 15 ? Tr.T("tab.022", "已平定") : (g.kills[z] >= 15 ? Tr.T("tab.023", "镇守可战") : WwL.Fmt(Tr.T("tab.024", "清剿 {0}/15"), Convert.ToString(g.kills[z])));
+                if (g.cleared[z] == 1 && g.kills[z] < 15) { st = WwL.Fmt(Tr.T("tab.025", "已平定 · {0}/15"), Convert.ToString(g.kills[z])); }
+                WwUi.TL(x + 9, y + 31, st, g.kills[z] >= 15 && g.cleared[z] == 0 ? 0xFFFFC27A : WwArt.Dim, 11, false, 104);
+                if (g.Power() < g.FoePower(z, 0) * 0.8) { G.Circle(x + 110, y + 10, 4, 0xFFE0645A); }
+            } else {
+                WwInk.Lock(x + 60, y + 20, 0.9, 0xFF3F504C);
+            }
+            if (hov) { Ui.Tip(x, y + 48, WwL.Zone(z), WwL.Fmt(Tr.T("tab.026", "{0} 推荐 {1}，小怪战力 {2}，镇守战力 {3}。"), WwL.ZoneDesc(z), WwData.RealmName(WwData.ZoneStage(z)), WwData.N(g.FoePower(z, 0)), WwData.N(g.FoePower(z, 2)))); }
+            if (hov && Ui.Click(x, y, 120, 42) && !g.expActive) {
+                a.selZone = z; Sfx.Tick();
+                if (g.farming && g.zone != z && !g.bossFight) { g.StartFarm(z, false); }
+            }
+        }
+        if (a.selZone >= g.zoneOpen) { a.selZone = g.zoneOpen - 1; }
+        if (g.expActive) { WwTabs.Explore(a); return; }
+        // 模式切换
+        double my = Y0 + 100;
+        string[] md = new string[] { Tr.T("tab.027", "挂机清剿"), Tr.T("tab.028", "探索舆图") };
+        for (int i = 0; i < 2; i++) {
+            double x = X0 + i * 124;
+            bool on = a.fightMode == i; bool hov = Ui.Hit(x, my, 118, 32);
+            G.RRect(x, my, 118, 32, 16, on ? 0xFF2F6A5E : (hov ? 0xFF1C3538 : 0xFF11211F));
+            if (on) { G.RStroke(x, my, 118, 32, 16, WwArt.JadeHi, 1.2); }
+            WwUi.TC(x + 59, my + 16, md[i], on ? 0xFFFFF4DC : WwArt.Dim, 15, true, 110);
+            if (i == 1 && g.quest == 11 && a.fightMode == 0) { a.Mark(11, x, my, 118, 32); }
+            if (Ui.Click(x, my, 118, 32)) { a.fightMode = i; Sfx.Tick(); }
+        }
+        WwTabs.Tokens(a, X1, my + 16);
+        if (a.fightMode == 1) { WwTabs.ExploreIntro(a); return; }
+        int z0 = g.farming ? g.zone : a.selZone;
+        WwTabs.Battle(a, z0, WwL.Zone(z0) + (g.farming ? (g.bossFight ? Tr.T("tab.029", " · 镇守之战") : Tr.T("tab.030", " · 挂机清剿")) : ""));
+        double by = BY + BH + 14;
+        double myP = g.Power(); double foeP = g.FoePower(z0, 0); double bossP = g.FoePower(z0, 2);
+        WwUi.TL(X0, by + 4, WwL.Fmt(Tr.T("tab.031", "我方战力 {0}"), WwData.N(myP)), WwArt.Paper, 14, true, 165);
+        WwUi.TL(X0 + 170, by + 4, WwL.Fmt(Tr.T("tab.032", "小怪 {0}"), WwData.N(foeP)), myP >= foeP ? 0xFF8FE0A0 : 0xFFFF8A7A, 14, false, 125);
+        WwUi.TL(X0 + 300, by + 4, WwL.Fmt(Tr.T("tab.033", "镇守 {0}"), WwData.N(bossP)), myP >= bossP * 0.9 ? 0xFF8FE0A0 : 0xFFFF8A7A, 14, false, 150);
+        WwUi.TR(X1, by + 4, WwL.Fmt(Tr.T("tab.034", "累计胜 {0}"), WwData.N(g.st[WwData.SWins])), WwArt.Dim, 13, false, 120);
+        double bty = by + 22;
+        if (g.farming && !g.bossFight) {
+            if (WwUi.Btn(X0, bty, 190, 52, Tr.T("tab.035", "停止清剿"), 0xFF4A5052, true, 18)) { g.StopFarm(); }
+        } else if (!g.farming) {
+            if (WwUi.Btn(X0, bty, 190, 52, Tr.T("tab.036", "开始清剿"), 0xFF2F8A74, true, 18)) { g.StartFarm(a.selZone, false); }
+            a.Mark(3, X0, bty, 190, 52); a.Mark(4, X0, bty, 190, 52);
+        } else {
+            WwUi.BtnArt(X0, bty, 190, 52, Tr.T("tab.037", "镇守之战中"), 0xFF9A3A32, false, false, 18);
+        }
+        bool bossOk = g.kills[z0] >= 15 && !(g.farming && g.bossFight);
+        string bl = g.kills[z0] >= 15 ? Tr.T("tab.038", "挑战镇守") : WwL.Fmt(Tr.T("tab.039", "镇守（清剿 {0}/15）"), Convert.ToString(g.kills[z0]));
+        if (WwUi.Btn(X0 + 204, bty, 230, 52, bl, 0xFFB0542E, bossOk, 17)) { g.StartFarm(z0, true); Sfx.Bomb(); }
+        if (bossOk) { a.Mark(15, X0 + 204, bty, 230, 52); }
+        if (g.farming) {
+            WwUi.TC(X1 - 60, bty + 18, Tr.T("tab.040", "挂机中"), 0xFF8FE0A0, 14, true, 110);
+            G.Circle(X1 - 60, bty + 38, 4 + Math.Sin(a.time * 5) * 1.5, 0xFF8FE0A0);
+        }
+        WwUi.TL(X0, Y1 - 10, Tr.T("tab.041", "清剿掉落灵石、药材、兽核；精英偶掉法宝。挑战镇守可开启下一处地域。"), 0xFF5F7A74, 12, false, 628);
+    }
+    static void Tokens(WwApp a, double rx, double cy) {
+        WwGame g = a.g;
+        string s = WwL.Fmt(Tr.T("tab.042", "历练令 {0}/{1}"), Convert.ToString(g.tokens), Convert.ToString(g.TokenMax()));
+        if (g.tokens < g.TokenMax()) { s = s + "  (" + WwData.Clock(g.TokenRegen() - g.tokenT) + ")"; }
+        WwUi.TR(rx, cy, s, 0xFFFFD9A0, 14, true, 280);
+        double w = G.Measure(s, 14);
+        G.Diamond(rx - w - 12, cy, 6, 0xFFFFC94D);
+        if (Ui.Hit(rx - w - 20, cy - 12, w + 20, 24)) { Ui.Tip(rx - 240, cy + 18, Tr.T("tab.043", "历练令"), WwL.Fmt(Tr.T("tab.044", "每次探索消耗 1 枚，每 {0} 恢复 1 枚（离线也会恢复）。完成全部每日功课额外 +2。"), WwData.Dur(g.TokenRegen()))); }
+    }
+    static void ExploreIntro(WwApp a) {
+        WwGame g = a.g;
+        int z = a.selZone;
+        double x = X0; double y = BY; double w = BW; double h = 300;
+        WwTabs.Card(x, y, w, h, WwData.ZoneColor[z], false);
+        WwUi.TL(x + 20, y + 26, WwL.Fmt(Tr.T("tab.045", "{0} · 探索"), WwL.Zone(z)), WwData.ZoneColor[z], 20, true, 590);
+        WwArt.Wrap(x + 20, y + 50, w - 40, WwL.Fmt(Tr.T("tab.046", "{0} 舆图共七段路程：每一步可在相连的路口中择路而行，终点有镇守把关。气血不会自动回复，量力而行；途中可随时撤退，带走全部所得。战败则行囊折半。"), WwL.ZoneDesc(z)), WwArt.Paper, 14, 21);
+        string[] lg = new string[] { Tr.T("tab.047", "普通妖物"), Tr.T("tab.048", "奇遇抉择"), Tr.T("tab.049", "宝箱"), Tr.T("tab.050", "回复气血"), Tr.T("tab.051", "精英（掉宝）"), Tr.T("tab.052", "镇守") };
+        for (int i = 0; i < 6; i++) {
+            double lx = x + 30 + (i % 3) * 200; double ly = y + 160 + (i / 3) * 40;
+            G.Circle(lx, ly, 14, 0xFF0A1416);
+            G.Ring(lx, ly, 14, WwInk.NodeColor(i + 1), 2);
+            G.TextC(lx, ly, WwInk.NodeGlyph(i + 1), WwInk.NodeColor(i + 1), 14, true);
+            WwUi.TL(lx + 22, ly, lg[i], WwArt.Dim, 13, false, 170);
+        }
+        WwUi.TL(x + 20, y + 256, WwL.Fmt(Tr.T("tab.053", "镇守战力 {0} · 我方 {1}"), WwData.N(g.FoePower(z, 2)), WwData.N(g.Power())), g.Power() >= g.FoePower(z, 2) * 0.8 ? 0xFF8FE0A0 : 0xFFFF8A7A, 14, true, 590);
+        double bty = y + h + 20;
+        if (WwUi.Btn(X0, bty, 230, 54, Tr.T("tab.054", "开始探索（令 ×1）"), 0xFF2F8A74, g.tokens > 0, 18)) { WwWorld.ExpStart(g, z); Sfx.Bomb(); }
+        a.Mark(11, X0, bty, 230, 54);
+        if (g.tokens <= 0) { WwUi.TL(X0 + 246, bty + 27, Tr.T("tab.055", "历练令不足，稍候恢复（离线也计时）"), 0xFFFF8A7A, 13, false, 380); }
+        else { WwUi.TL(X0 + 246, bty + 27, Tr.T("tab.056", "通关额外奖励：灵石 ×12 份、镇守必掉材料"), WwArt.Dim, 13, false, 380); }
+    }
+    public static double NodeX(WwNode n) { return 412 + n.row * 95; }
+    public static double NodeY(WwNode n) { return 340 + (n.col + 0.5) / n.cols * 280; }
+    static void Explore(WwApp a) {
+        WwGame g = a.g;
+        int z = g.expZone;
+        double hy = Y0 + 100;
+        WwTabs.HpBar(X0, hy - 6, 220, g.hp / g.MaxHp(), Tr.T("ui.074", "气血"), WwData.N(g.hp) + "/" + WwData.N(g.MaxHp()), WwArt.Paper);
+        string loot = WwL.Fmt(Tr.T("tab.057", "行囊：灵石 {0}"), WwData.N(g.expStones));
+        int hn = 0; for (int i = 0; i < 6; i++) { hn += g.expHerbs[i]; }
+        int mn = 0; for (int i = 0; i < 4; i++) { mn += g.expMats[i]; }
+        loot = WwL.Fmt(Tr.T("tab.058", "{0} · 药材 {1} · 材料 {2} · 法宝 {3}"), loot, Convert.ToString(hn), Convert.ToString(mn), Convert.ToString(g.expItems.Count));
+        WwUi.TL(X0 + 240, hy + 4, loot, WwArt.Gold, 13, true, 388);
+        if (g.expPhase == 1) {
+            WwTabs.Battle(a, z, WwL.Fmt(Tr.T("tab.059", "{0} · 探索第 {1} 段"), WwL.Zone(z), Convert.ToString(g.nodes[g.expCur].row)));
+            WwUi.TL(X0, BY + BH + 24, Tr.T("tab.060", "战斗自动进行。气血低于三成会自动服用回春丹。"), WwArt.Dim, 13, false, 628);
+            return;
+        }
+        // 舆图
+        G.RGrad(X0, hy + 30, X1 - X0, 360, 12, 0xFF1A2624, 0xFF0D1514);
+        G.RStroke(X0, hy + 30, X1 - X0, 360, 12, G.A(WwData.ZoneColor[z], 0.35), 1);
+        for (int i = 0; i < g.nodes.Count; i++) {
+            WwNode n = g.nodes[i];
+            for (int k = 0; k < n.links.Count; k++) {
+                WwNode m = g.nodes[n.links[k]];
+                bool walk = n.visited && m.visited;
+                bool can = i == g.expCur;
+                WwInk.Brush(NodeX(n), NodeY(n), NodeX(m), NodeY(m), walk ? 5 : 3.5, walk ? G.A(WwArt.Gold, 0.7) : (can ? G.A(WwArt.JadeHi, 0.55) : 0x40C8D8D0));
+            }
+        }
+        int hoverNode = -1;
+        for (int i = 0; i < g.nodes.Count; i++) {
+            WwNode n = g.nodes[i];
+            double nx = NodeX(n); double ny = NodeY(n);
+            bool cur = i == g.expCur;
+            bool can = WwWorld.CanGo(g, i);
+            int col = WwInk.NodeColor(n.type);
+            double r = n.type == 6 ? 22 : 17;
+            bool hov = Ui.Hit(nx - r, ny - r, r * 2, r * 2);
+            if (can) { G.Glow(nx, ny, r * 2.6, col, (int)(70 + 60 * Math.Sin(a.time * 4 + i))); }
+            if (cur) { G.Glow(nx, ny, r * 3, WwArt.Gold, 120); }
+            G.Circle(nx, ny + 2, r, 0x90000000);
+            G.Circle(nx, ny, r, n.visited ? 0xFF22302E : 0xFF0A1416);
+            G.Ring(nx, ny, r, n.visited && !cur ? G.A(col, 0.45) : col, can || cur ? 2.5 : 1.5);
+            G.TextC(nx, ny, WwInk.NodeGlyph(n.type), n.visited && !cur ? G.A(col, 0.5) : col, r * 0.95, true);
+            if (cur) { WwInk.Disciple(nx, ny - r - 18, 0.9, 0xFF2E5C6B, a.time); }
+            if (hov) { hoverNode = i; }
+            if (can && Ui.Click(nx - r - 4, ny - r - 4, r * 2 + 8, r * 2 + 8)) { WwWorld.ExpGo(g, i); Sfx.Deal(); }
+        }
+        if (hoverNode >= 0) {
+            WwNode n = g.nodes[hoverNode];
+            string[] desc = new string[] { Tr.T("tab.061", "出发点"), Tr.T("tab.062", "妖物拦路：普通战斗"), Tr.T("tab.063", "奇遇：三选一的抉择，福祸难料"), Tr.T("tab.064", "宝箱：灵石与材料，偶有法宝"), Tr.T("tab.065", "憩息：回复五成气血"), Tr.T("tab.066", "精英：更强的妖物，掉落法宝几率高"), Tr.T("tab.067", "镇守：击败即通关并平定地域") };
+            Ui.Tip(NodeX(n) - 100, NodeY(n) + 26, WwInk.NodeGlyph(n.type) + (WwWorld.CanGo(g, hoverNode) ? Tr.T("tab.068", "（可前往）") : ""), desc[n.type]);
+        }
+        double ry = hy + 404;
+        if (g.expResult != null) {
+            G.RRect(X0, ry, X1 - X0 - 166, 40, 8, 0xC0101A18);
+            WwUi.TL(X0 + 12, ry + 20, g.expResult, 0xFFE8D8B0, 13, false, 450);
+        } else {
+            WwUi.TL(X0 + 12, ry + 20, Tr.T("tab.069", "点击发光的相邻路口前进。"), WwArt.Dim, 13, false, 450);
+        }
+        if (WwUi.Btn(X1 - 150, Y1 - 50, 150, 46, Tr.T("tab.070", "撤退回府"), 0xFF4A5052, g.expPhase == 0, 16)) { WwWorld.ExpEnd(g, false, true); }
+        if (Ui.Hit(X1 - 150, Y1 - 50, 150, 46)) { Ui.Tip(X1 - 250, Y1 - 150, Tr.T("tab.070", "撤退回府"), Tr.T("tab.071", "撤退保留全部所得；战败则行囊折半。")); }
+        if (g.expPhase == 2) { WwTabs.EventPanel(a); }
+    }
+    static void EventPanel(WwApp a) {
+        WwGame g = a.g;
+        int e = g.expEvent;
+        double w = 520; double h = 300; double x = 684 - w / 2; double y = 250;
+        G.Rect(X0 - 6, Y0 + 130, X1 - X0 + 12, Y1 - Y0 - 130, 0x90000000);
+        WwInk.Scroll(x, y, w, h);
+        WwUi.TC(684, y + 40, WwL.Fmt(Tr.T("tab.072", "奇遇 · {0}"), WwL.Ev(e)), 0xFF5A2A1A, 22, true, 460);
+        WwInk.Brush(x + 120, y + 60, x + w - 120, y + 60, 3, 0x605A2A1A);
+        WwArt.Wrap(x + 40, y + 82, w - 80, WwL.EvText(e), 0xFF2A1E14, 16, 24);
+        for (int k = 0; k < 3; k++) {
+            string o = WwWorld.EvOpt(e, k);
+            double bx = x + 30 + k * 156;
+            if (WwUi.Btn(bx, y + h - 86, 148, 48, o, k == 2 ? 0xFF5A5048 : (k == 0 ? 0xFF7A4A2A : 0xFF3E6A62), true, 16)) { WwWorld.EvChoose(g, k); Sfx.Deal(); }
+        }
+        WwUi.TC(684, y + h - 22, Tr.T("tab.073", "抉择各有得失，结果略带运气"), 0xFF7A6A50, 12, false, 460);
+    }
+
+    // ======================= 秘境 =======================
+    static void Secret(WwApp a) {
+        WwGame g = a.g;
+        WwUi.TL(X0, Y0 + 16, WwL.Fmt(Tr.T("tab.074", "秘境钥匙 {0}/{1}（每日补满）"), Convert.ToString(g.keys), Convert.ToString(g.KeyMax())), 0xFFFFD9A0, 15, true, 300);
+        int md = (g.Today() + 0) % 6;
+        WwUi.TR(X1, Y0 + 16, WwL.Fmt(Tr.T("tab.075", "今日天象：{0}"), WwL.ModName(g.secActive ? g.secMod : md)), 0xFFBFE6FF, 14, true, 300);
+        if (g.secActive) {
+            int k = g.secKind;
+            WwTabs.Battle(a, Math.Min(9, (int)Math.Floor((WwWorld.SecStage(g) - 1) / 4)), WwL.Fmt(Tr.T("tab.076", "{0} · 第 {1} 层"), WwL.Secret(k), Convert.ToString(g.secFloor)));
+            WwUi.TL(X0, Y0 + 50, WwL.Fmt(Tr.T("tab.077", "天象：{0}：{1}"), WwL.ModName(g.secMod), WwL.ModDesc(g.secMod)), WwData.SecretColor[k], 14, true, 628);
+            WwUi.TL(X0, Y0 + 80, WwL.Fmt(Tr.T("tab.078", "本次已得灵石 {0} · 最佳 {1} 层"), WwData.N(g.secStones), Convert.ToString(g.secretBest[k])), WwArt.Gold, 14, false, 628);
+            WwUi.TL(X0, Y0 + 108, Tr.T("tab.079", "每层回复一成半气血；每 5 层守卫掉落法宝或丹方"), WwArt.Dim, 13, false, 628);
+            double by = BY + BH + 20;
+            bool waiting = !g.battle.active && g.secWait < 0;
+            if (WwUi.Btn(X0, by, 190, 52, Tr.T("tab.080", "继续下一层"), 0xFF2F8A74, waiting, 18)) { WwWorld.SecNext(g); }
+            if (WwUi.Btn(X0 + 204, by, 160, 52, Tr.T("tab.081", "撤离"), 0xFF4A5052, !g.battle.active, 18)) { WwWorld.SecEnd(g); }
+            bool hov = Ui.Hit(X0 + 380, by + 10, 200, 32);
+            G.RRect(X0 + 380, by + 12, 28, 28, 6, g.secAuto ? 0xFF3FB89A : 0xFF0A1416);
+            G.RStroke(X0 + 380, by + 12, 28, 28, 6, WwArt.JadeHi, 1);
+            if (g.secAuto) { G.Line(X0 + 386, by + 26, X0 + 392, by + 33, 0xFFFFFFFF, 2.5); G.Line(X0 + 392, by + 33, X0 + 402, by + 19, 0xFFFFFFFF, 2.5); }
+            WwUi.TL(X0 + 416, by + 26, Tr.T("tab.082", "自动连闯"), hov ? WwArt.Paper : WwArt.Dim, 15, true, 180);
+            if (Ui.Click(X0 + 380, by + 10, 200, 32)) { g.secAuto = !g.secAuto; Sfx.Tick(); }
+            return;
+        }
+        for (int k = 0; k < 3; k++) {
+            double x = X0 + k * 212; double y = Y0 + 44; double w = 200; double h = 420;
+            bool open = WwWorld.SecOpen(g, k);
+            bool hov = Ui.Hit(x, y, w, h);
+            int c = WwData.SecretColor[k];
+            WwTabs.Card(x, y, w, h, c, hov && open);
+            G.Glow(x + w / 2, y + 110, 90, c, open ? 90 : 25);
+            for (int i = 0; i < 3; i++) { G.Ring(x + w / 2, y + 110, 34 + i * 18 + Math.Sin(a.time * 1.5 + i + k) * 3, G.A(c, open ? 0.5 - i * 0.12 : 0.12), 1.5); }
+            G.TextC(x + w / 2, y + 110, Txt.First(WwL.Secret(k)), open ? 0xFFFFF4E0 : 0xFF4F5F5C, 40, true);
+            WwUi.TC(x + w / 2, y + 36, WwL.Secret(k), open ? c : 0xFF4F5F5C, 20, true, 180);
+            WwArt.Wrap(x + 16, y + 196, w - 32, WwL.SecretDesc(k), open ? WwArt.Paper : 0xFF4F5F5C, 13, 19);
+            WwUi.TL(x + 16, y + 290, WwL.Fmt(Tr.T("tab.083", "最佳纪录：第 {0} 层"), Convert.ToString(g.secretBest[k])), open ? WwArt.Gold : 0xFF4F5F5C, 14, true, 168);
+            WwUi.TL(x + 16, y + 314, WwL.Fmt(Tr.T("tab.084", "开启：{0}"), WwData.RealmName(WwData.SecretStage[k])), open ? WwArt.Dim : 0xFFFF8A7A, 13, false, 168);
+            WwUi.TL(x + 16, y + 336, WwL.Fmt(Tr.T("tab.085", "天象：{0}"), WwL.ModName((g.Today() + k * 2) % 6)), WwArt.Dim, 13, false, 168);
+            if (hov) { Ui.Tip(x, y + h + 6, WwL.ModName((g.Today() + k * 2) % 6), WwL.ModDesc((g.Today() + k * 2) % 6)); }
+            if (WwUi.Btn(x + 20, y + h - 66, w - 40, 48, open ? Tr.T("tab.086", "进入（钥匙 ×1）") : Tr.T("tab.087", "未开启"), 0xFF6A4A9A, open && g.keys > 0, 16)) { g.secAuto = true; WwWorld.SecStart(g, k); Sfx.Bomb(); }
+            if (open && k == 0) { a.Mark(18, x + 20, y + h - 66, w - 40, 48); }
+        }
+        WwUi.TL(X0, Y1 - 12, Tr.T("tab.088", "秘境为无尽爬塔：层数越深敌人越强、奖励越丰。每日天象各不相同（固定种子），同一天所有人一致。"), 0xFF5F7A74, 12, false, 628);
+    }
+
+    // ======================= 功法 =======================
+    static int Depth(int i) { int d = 0; int p = WwData.TechPre[i]; while (p >= 0) { d++; p = WwData.TechPre[p]; } return d; }
+    static int Side(int i) {
+        int k = i % 6;
+        if (k == 0) { return 0; }
+        if (k == 1) { return -1; }
+        if (k == 2) { return 1; }
+        return WwTabs.Side(WwData.TechPre[i]);
+    }
+    public static double TechX(int i) { return X0 + 105 + (i / 6) * 210 + WwTabs.Side(i) * 54; }
+    public static double TechY(int i) { return Y0 + 94 + WwTabs.Depth(i) * 96; }
+    static void Tech(WwApp a) {
+        WwGame g = a.g;
+        WwUi.TL(X0, Y0 + 14, WwL.Fmt(Tr.T("tab.089", "功法点 {0}"), Convert.ToString(g.techPts)), WwArt.Gold, 18, true, 130);
+        WwUi.TL(X0 + 140, Y0 + 14, Tr.T("tab.090", "每次突破 +1，大境界 +3；藏经阁、悟道丹、奇遇也可获得"), WwArt.Dim, 12, false, 340);
+        double rc = g.RespecCost();
+        if (WwUi.Btn(X1 - 128, Y0, 128, 30, Tr.T("tab.091", "散功重修"), 0xFF5A4A3A, g.stones >= rc, 13)) { if (g.Respec()) { a.Toast(Tr.T("tab.092", "已散功：功法点全部返还")); Sfx.Stamp(); } }
+        if (Ui.Hit(X1 - 128, Y0, 128, 30)) { Ui.Tip(X1 - 240, Y0 + 36, Tr.T("tab.091", "散功重修"), WwL.Fmt(Tr.T("tab.093", "花费 {0} 灵石，返还全部功法点，可重新分配。"), WwData.N(rc))); }
+        for (int b = 0; b < 3; b++) {
+            double cx = X0 + 105 + b * 210;
+            G.RRect(cx - 100, Y0 + 40, 200, 422, 12, 0x30000000);
+            WwUi.TC(cx, Y0 + 56, WwL.Branch(b), BranchCol[b], 16, true, 190);
+        }
+        for (int i = 0; i < 18; i++) {
+            int p = WwData.TechPre[i];
+            if (p >= 0) { WwInk.Brush(TechX(p), TechY(p), TechX(i), TechY(i), 4, g.tech[p] > 0 ? 0x90C9A44A : 0x30C8D8D0); }
+        }
+        for (int i = 0; i < 18; i++) {
+            double x = TechX(i); double y = TechY(i);
+            int lv = g.tech[i]; int mx = WwData.TechMax[i];
+            bool avail = g.TechAvail(i);
+            bool can = avail && lv < mx && g.techPts >= WwData.TechCost(lv);
+            bool sel = a.selTech == i;
+            bool hov = Ui.Hit(x - 26, y - 26, 52, 52);
+            int bc = BranchCol[i / 6];
+            if (can) { G.Glow(x, y, 46, bc, (int)(60 + 40 * Math.Sin(a.time * 4 + i))); }
+            if (sel) { G.Glow(x, y, 50, WwArt.Gold, 110); }
+            G.Circle(x, y + 2, 25, 0x90000000);
+            G.Circle(x, y, 25, lv > 0 ? G.Lerp(bc, 0xFF000000, 0.6) : 0xFF0A1416);
+            G.Arc(x, y, 22, 26, -90, -90 + (int)(360.0 * lv / mx), bc);
+            G.Ring(x, y, 25, sel ? WwArt.Gold : (avail ? G.A(bc, 0.8) : 0x403C4A48), sel ? 2.5 : 1.5);
+            G.TextC(x, y - 2, Txt.First(WwL.Tech(i)), avail ? 0xFFFFF4E0 : 0xFF4F5F5C, 20, true);
+            G.RRect(x - 34, y + 28, 68, 16, 8, 0xE00C1718);
+            WwUi.TC(x, y + 36, WwL.Tech(i), avail ? WwArt.Paper : 0xFF4F5F5C, 12, false, 66);
+            G.TextC(x + 22, y - 22, Convert.ToString(lv), lv >= mx ? WwArt.Gold : 0xFFBFE6FF, 11, true);
+            if (i == 0) { a.Mark(2, x - 28, y - 28, 56, 56); }
+            if (i == 6) { a.Mark(8, x - 28, y - 28, 56, 56); }
+            if (Ui.Click(x - 26, y - 26, 52, 52)) {
+                if (sel && can) { g.LearnTech(i); } else { a.selTech = i; Sfx.Tick(); }
+            }
+            if (hov) { Ui.Tip(x + 30, y - 20, WwL.Tech(i) + "  " + Convert.ToString(lv) + "/" + Convert.ToString(mx), WwL.TechDesc(i) + (avail ? "" : WwL.Fmt(Tr.T("tab.094", "（需 {0}{1}）"), WwData.RealmName(WwData.TechStage[i]), (WwData.TechPre[i] >= 0 ? WwL.Fmt(Tr.T("tab.095", "，并先修「{0}」"), WwL.Tech(WwData.TechPre[i])) : "")))); }
+        }
+        // 详情
+        int s = a.selTech;
+        double dy = Y0 + 470;
+        WwTabs.Card(X0, dy, X1 - X0, Y1 - dy, WwArt.Gold, false);
+        int l = g.tech[s];
+        WwUi.TL(X0 + 18, dy + 22, WwL.Fmt(Tr.T("tab.096", "{0}  第 {1}/{2} 重"), WwL.Tech(s), Convert.ToString(l), Convert.ToString(WwData.TechMax[s])), WwArt.Gold, 18, true, 440);
+        WwUi.TL(X0 + 18, dy + 50, WwL.TechDesc(s), WwArt.Paper, 14, false, 450);
+        string need = g.TechAvail(s) ? (l >= WwData.TechMax[s] ? Tr.T("tab.097", "已臻圆满") : WwL.Fmt(Tr.T("tab.098", "下一重需功法点 {0}"), Convert.ToString(WwData.TechCost(l)))) : WwL.Fmt(Tr.T("tab.099", "需 {0}{1}"), WwData.RealmName(WwData.TechStage[s]), (WwData.TechPre[s] >= 0 ? WwL.Fmt(Tr.T("tab.095", "，并先修「{0}」"), WwL.Tech(WwData.TechPre[s])) : ""));
+        WwUi.TL(X0 + 18, dy + 76, need, g.TechAvail(s) ? WwArt.Dim : 0xFFFF8A7A, 13, false, 450);
+        bool ok = g.TechAvail(s) && l < WwData.TechMax[s] && g.techPts >= WwData.TechCost(l);
+        if (WwUi.Btn(X1 - 150, dy + 34, 132, 52, Tr.T("tab.100", "修 习"), 0xFF2F8A74, ok, 19)) { g.LearnTech(s); }
+        if (s == 0) { a.Mark(2, X1 - 150, dy + 34, 132, 52); }
+        if (s == 6) { a.Mark(8, X1 - 150, dy + 34, 132, 52); }
+    }
+
+    // ======================= 法宝 =======================
+    static void Gear(WwApp a) {
+        WwGame g = a.g;
+        WwTabs.MatRow(g, X0, Y0 + 12);
+        WwUi.TR(X1, Y0 + 12, WwL.Fmt(Tr.T("tab.101", "炼器室 {0} 级 · 可锻 {1}"), Convert.ToString(g.bld[4]), (g.ForgeCap() < 0 ? "—" : WwL.Fmt(Tr.T("tab.102", "{0}阶"), WwL.Tier(g.ForgeCap())))), WwArt.Dim, 13, false, 300);
+        // 装备栏
+        for (int s = 0; s < 4; s++) {
+            double x = X0 + (s % 2) * 152; double y = Y0 + 34 + (s / 2) * 110;
+            WwItem it = g.eq[s];
+            bool sel = a.selEq == s && a.selBag < 0;
+            bool hov = Ui.Hit(x, y, 146, 102);
+            WwTabs.Card(x, y, 146, 102, sel ? WwArt.Gold : (it != null ? WwData.QualityColor[it.quality] : 0xFF3C6A62), hov || sel);
+            WwUi.TL(x + 10, y + 14, WwL.SlotName(s), WwArt.Dim, 12, false, 126);
+            if (it != null) {
+                WwInk.Item(it.slot, it.tier, it.quality, x + 34, y + 54, 1.1, a.time);
+                WwUi.TL(x + 62, y + 40, it.Name() + (it.refine > 0 ? "+" + Convert.ToString(it.refine) : ""), WwData.TierColor[it.tier], 14, true, 80);
+                WwUi.TL(x + 62, y + 60, WwL.Quality(it.quality), WwData.QualityColor[it.quality], 12, true, 80);
+                WwUi.TL(x + 62, y + 80, WwTabs.ShortMain(it), 0xFFBFE6FF, 11, false, 80);
+            } else {
+                G.TextC(x + 73, y + 56, Tr.T("tab.103", "空"), 0xFF3F504C, 24, true);
+            }
+            if (Ui.Click(x, y, 146, 102)) { a.selEq = s; a.selBag = -1; Sfx.Tick(); }
+        }
+        // 行囊
+        double gx = X0 + 312; double gy = Y0 + 34;
+        WwUi.TL(gx, gy - 4, WwL.Fmt(Tr.T("tab.104", "行囊 {0}/16"), Convert.ToString(g.bag.Count)), WwArt.Paper, 13, true, 300);
+        for (int i = 0; i < 16; i++) {
+            double x = gx + (i % 4) * 79; double y = gy + 10 + (i / 4) * 52;
+            bool has = i < g.bag.Count;
+            bool sel = a.selBag == i;
+            bool hov = has && Ui.Hit(x, y, 74, 48);
+            G.RRect(x, y, 74, 48, 8, sel ? 0xFF26403C : (hov ? 0xFF1A2E30 : 0xFF0C1718));
+            if (has) {
+                WwItem it = g.bag[i];
+                G.RStroke(x, y, 74, 48, 8, G.A(WwData.QualityColor[it.quality], sel ? 1 : 0.5), sel ? 2 : 1);
+                WwInk.Item(it.slot, it.tier, it.quality, x + 22, y + 24, 0.75, a.time);
+                WwUi.TL(x + 40, y + 16, WwL.Tier(it.tier), WwData.TierColor[it.tier], 11, true, 32);
+                WwUi.TL(x + 40, y + 33, it.refine > 0 ? "+" + Convert.ToString(it.refine) : WwL.Quality(it.quality), WwData.QualityColor[it.quality], 11, false, 32);
+                WwItem cur = g.eq[it.slot];
+                if (cur == null || it.Score() > cur.Score()) { G.TextC(x + 66, y + 9, "▲", 0xFF8FE0A0, 10, true); }
+                if (Ui.Click(x, y, 74, 48)) { a.selBag = i; Sfx.Tick(); }
+            } else { G.RStroke(x, y, 74, 48, 8, 0x203C6A62, 1); }
+        }
+        // 详情
+        WwItem si = a.selBag >= 0 && a.selBag < g.bag.Count ? g.bag[a.selBag] : (a.selEq >= 0 ? g.eq[a.selEq] : null);
+        if (a.selBag >= g.bag.Count) { a.selBag = -1; }
+        double dy = Y0 + 262;
+        WwTabs.Card(X0, dy, X1 - X0, 140, si != null ? WwData.QualityColor[si.quality] : 0xFF3C6A62, false);
+        if (si != null) {
+            WwInk.Item(si.slot, si.tier, si.quality, X0 + 50, dy + 62, 1.7, a.time);
+            WwUi.TL(X0 + 96, dy + 24, si.FullName(), WwData.QualityColor[si.quality], 18, true, 380);
+            WwUi.TL(X0 + 96, dy + 50, WwL.Fmt(Tr.T("tab.105", "{0} · {1}阶 · {2}"), WwL.SlotName(si.slot), WwL.Tier(si.tier), WwTabs.MainText(si)), WwArt.Paper, 13, false, 390);
+            WwUi.TL(X0 + 96, dy + 72, WwL.Fmt(Tr.T("tab.106", "附灵：{0} +{1}%"), WwL.Affix(si.affix), WwData.Dec(si.affixVal)), 0xFFBFE6FF, 13, false, 390);
+            WwItem cur = g.eq[si.slot];
+            if (a.selBag >= 0 && cur != null) { WwUi.TL(X0 + 96, dy + 94, WwL.Fmt(Tr.T("tab.107", "对比当前：{0}（{1}）"), cur.FullName(), WwTabs.MainText(cur)), WwArt.Dim, 12, false, 390); }
+            double rcS = g.RefineStones(si); int rcO = g.RefineOre(si);
+            WwUi.TL(X0 + 96, dy + 118, si.refine >= 10 ? Tr.T("tab.108", "已淬炼至极") : WwL.Fmt(Tr.T("tab.109", "淬炼 +{0}：灵石 {1} · 铁精 {2} · 成功率 {3}"), Convert.ToString(si.refine + 1), WwData.N(rcS), Convert.ToString(rcO), WwData.Pct(g.RefineChance(si))), WwArt.Gold, 12, false, 390);
+            double bx = X1 - 128;
+            if (a.selBag >= 0) {
+                if (WwUi.Btn(bx, dy + 12, 116, 36, Tr.T("tab.110", "装 备"), 0xFF2F8A74, true, 15)) { g.Equip(a.selBag); a.selEq = si.slot; a.selBag = -1; Sfx.Stamp(); }
+                if (WwUi.Btn(bx, dy + 54, 116, 36, Tr.T("tab.111", "淬 炼"), 0xFFB8862E, si.refine < 10 && g.stones >= rcS && g.mats[0] >= rcO, 15)) { g.Refine(si); }
+                if (WwUi.Btn(bx, dy + 96, 116, 36, Tr.T("tab.112", "分 解"), 0xFF6A3A32, true, 15)) { g.DismantleBag(a.selBag); a.selBag = -1; Sfx.Deal(); }
+            } else {
+                if (WwUi.Btn(bx, dy + 34, 116, 44, Tr.T("tab.111", "淬 炼"), 0xFFB8862E, si.refine < 10 && g.stones >= rcS && g.mats[0] >= rcO, 16)) { g.Refine(si); }
+            }
+        } else {
+            WwUi.TC(684, dy + 70, Tr.T("tab.113", "选择法宝查看详情。法宝可锻造、淬炼（+10 封顶）、分解回收材料。"), WwArt.Dim, 14, false, 600);
+        }
+        // 锻造
+        double fy = dy + 152;
+        WwTabs.Card(X0, fy, X1 - X0, Y1 - fy, 0xFFB8862E, false);
+        WwUi.TL(X0 + 16, fy + 22, Tr.T("tab.114", "锻造"), WwArt.Gold, 18, true, 60);
+        if (g.bld[4] == 0) {
+            WwUi.TL(X0 + 80, fy + 22, Tr.T("tab.115", "需先在「洞府」修建炼器室"), 0xFFFF8A7A, 14, true, 340);
+            if (WwUi.Btn(X1 - 160, fy + 30, 140, 46, Tr.T("tab.116", "前往洞府"), 0xFF2F6A5E, true, 16)) { a.SetTab(5); }
+            return;
+        }
+        for (int s = 0; s < 4; s++) {
+            double x = X0 + 80 + s * 54; bool on = a.forgeSlot == s;
+            G.RRect(x, fy + 8, 48, 30, 8, on ? 0xFF2F6A5E : 0xFF11211F);
+            if (on) { G.RStroke(x, fy + 8, 48, 30, 8, WwArt.JadeHi, 1.2); }
+            WwUi.TC(x + 24, fy + 23, WwL.Slot(s), on ? 0xFFFFF4DC : WwArt.Dim, 15, true, 44);
+            if (Ui.Click(x, fy + 8, 48, 30)) { a.forgeSlot = s; Sfx.Tick(); }
+        }
+        int cap = g.ForgeCap();
+        if (a.forgeTier > cap) { a.forgeTier = cap < 0 ? 0 : cap; }
+        double tx = X0 + 310;
+        if (WwUi.Btn(tx, fy + 8, 30, 30, "◀", 0xFF3E5A5E, a.forgeTier > 0, 13)) { a.forgeTier -= 1; }
+        WwUi.TC(tx + 70, fy + 23, WwL.Fmt(Tr.T("tab.102", "{0}阶"), WwL.Tier(a.forgeTier)), WwData.TierColor[a.forgeTier], 16, true, 84);
+        if (WwUi.Btn(tx + 110, fy + 8, 30, 30, "▶", 0xFF3E5A5E, a.forgeTier < cap, 13)) { a.forgeTier += 1; }
+        int t = a.forgeTier;
+        string cost = WwL.Fmt(Tr.T("tab.117", "灵石 {0} · 铁精 {1} · 兽核 {2}"), WwData.N(WwData.ForgeStones(t)), Convert.ToString(WwData.ForgeOre(t)), Convert.ToString(WwData.ForgeCore(t)));
+        if (WwData.ForgeJade(t) > 0) { cost = WwL.Fmt(Tr.T("tab.118", "{0} · 灵玉髓 {1}"), cost, Convert.ToString(WwData.ForgeJade(t))); }
+        if (WwData.ForgeThunder(t) > 0) { cost = WwL.Fmt(Tr.T("tab.119", "{0} · 雷纹石 {1}"), cost, Convert.ToString(WwData.ForgeThunder(t))); }
+        WwUi.TL(X0 + 16, fy + 58, cost, g.ForgeOk(t) ? WwArt.Paper : 0xFFFF8A7A, 13, false, 440);
+        WwUi.TL(X0 + 16, fy + 82, Tr.T("tab.120", "品质：下 40% · 中 35% · 上 19% · 极 6%，附灵随机；可锻阶位随境界提升"), WwArt.Dim, 12, false, 600);
+        WwUi.TL(X0 + 16, fy + 104, WwL.Fmt(Tr.T("tab.121", "预计主属性：{0} {1}"), WwL.SlotName(a.forgeSlot), WwTabs.MainTextFor(a.forgeSlot, t, 1, 0)), 0xFFBFE6FF, 12, false, 440);
+        if (WwUi.Btn(X1 - 150, fy + 50, 134, 50, Tr.T("tab.122", "锻 造"), 0xFFB0542E, g.ForgeOk(t) && cap >= 0, 18)) { if (g.Forge(a.forgeSlot, t)) { Sfx.Stamp(); WwAudio.Fire(); a.fx.Burst(X1 - 83, fy + 75, 30, 0xFFFF9C4A, 300, 4); } }
+        a.Mark(12, X1 - 150, fy + 50, 134, 50);
+    }
+    public static string ShortMain(WwItem it) {
+        double m = it.Main();
+        string[] k = new string[] { Tr.T("ui.059", "战力"), Tr.T("ui.074", "气血"), Tr.T("ui.073", "灵气"), Tr.T("tab.123", "全能") };
+        double v = it.slot == 2 ? m * 0.8 : (it.slot == 3 ? m * 0.4 : m);
+        return k[it.slot] + " +" + WwData.Dec(v) + "%";
+    }
+    public static string MainText(WwItem it) { return WwTabs.MainTextFor(it.slot, it.tier, it.quality, it.refine); }
+    public static string MainTextFor(int slot, int tier, int q, int refine) {
+        double m = WwData.MainPct(tier) * WwData.QualityMul[q] * (1.0 + 0.12 * refine);
+        if (slot == 0) { return WwL.Fmt(Tr.T("tab.124", "战力 +{0}%"), WwData.Dec(m)); }
+        if (slot == 1) { return WwL.Fmt(Tr.T("tab.125", "气血 +{0}% 减伤 {1}%"), WwData.Dec(m), WwData.Dec(2 + tier * 1.5)); }
+        if (slot == 2) { return WwL.Fmt(Tr.T("tab.126", "灵气 +{0}%"), WwData.Dec(m * 0.8)); }
+        return WwL.Fmt(Tr.T("tab.127", "全能 +{0}% 道基 +{1}%"), WwData.Dec(m * 0.4), Convert.ToString(10 + 5 * tier));
+    }
+
+    // ======================= 丹房 =======================
+    static void Alchemy(WwApp a) {
+        WwGame g = a.g;
+        if (a.alch.active) { a.alch.Draw(a); return; }
+        for (int h = 0; h < 6; h++) {
+            double x = HerbChipX(h); double y = Y0;
+            G.RRect(x, y, 100, 50, 10, 0xFF0F1D1F);
+            G.RStroke(x, y, 100, 50, 10, G.A(WwData.HerbColor[h], 0.35), 1);
+            WwArt.HerbIcon(Math.Min(2, h), x + 22, y + 28, 0.9);
+            if (h >= 3) { G.Circle(x + 22, y + 20, 5, WwData.HerbColor[h]); }
+            WwUi.TL(x + 42, y + 16, WwL.Herb(h), WwArt.Paper, 12, true, 56);
+            G.TextL(x + 42, y + 35, "×" + Convert.ToString(g.herbs[h]), WwData.HerbColor[h], 14, true);
+        }
+        WwArt.Furnace(FurnX, FurnY, 1.0, a.time, 0.2 + 0.1 * Math.Sin(a.time * 2));
+        WwUi.TC(FurnX, FurnY + 90, WwL.Fmt(Tr.T("tab.128", "丹房 {0} 级"), Convert.ToString(g.bld[3])), WwArt.Gold, 15, true, 200);
+        WwUi.TC(FurnX, FurnY + 112, WwL.Fmt(Tr.T("tab.129", "火候区间 {0}"), WwData.Pct(g.AlchemyBand())), WwArt.Dim, 13, false, 200);
+        WwDisciple ad = g.DiscAt(3);
+        WwUi.TC(FurnX, FurnY + 134, ad != null ? WwL.Fmt(Tr.T("tab.130", "丹童：{0}{1}"), ad.Disp(), (g.autoPill >= 0 ? WwL.Fmt(Tr.T("tab.131", " · 自动炼「{0}」"), WwL.Pill(g.autoPill)) : Tr.T("tab.132", " · 未指定丹方"))) : Tr.T("tab.133", "派弟子驻守丹房可自动炼丹"), ad != null ? 0xFFBFE6FF : 0xFF5F7A74, 12, false, 220);
+        WwUi.TC(FurnX, FurnY + 156, WwL.Fmt(Tr.T("tab.134", "灵田 {0} 级 · 每分钟 {1} 株"), Convert.ToString(g.bld[1]), WwData.Dec(g.bld[1] * g.DiscBonus(1))), WwArt.Dim, 12, false, 220);
+        // 丹方
+        double lx = X0 + 236; double lw = X1 - lx;
+        for (int p = 0; p < 8; p++) {
+            double y = Y0 + 62 + p * 52;
+            bool ok = g.RecipeOk(p);
+            bool sel = a.selRecipe == p;
+            bool hov = Ui.Hit(lx, y, lw, 48);
+            G.RRect(lx, y, lw, 48, 9, sel ? 0xFF1E3634 : (hov ? 0xFF15282A : 0xFF0F1D1F));
+            G.RStroke(lx, y, lw, 48, 9, sel ? WwArt.Gold : G.A(WwData.PillColor[p], ok ? 0.35 : 0.12), sel ? 1.5 : 1);
+            WwArt.PillIcon(p, lx + 24, y + 24, 1.0, a.time);
+            WwUi.TL(lx + 46, y + 15, WwL.Pill(p), ok ? WwData.PillColor[p] : 0xFF4F5F5C, 15, true, 72);
+            WwUi.TL(lx + 118, y + 15, WwL.Fmt(Tr.T("tab.135", "持有 {0}"), Convert.ToString(g.pills[p])), WwArt.Dim, 12, false, 100);
+            if (ok) {
+                double rx = lx + 46;
+                for (int h = 0; h < 6; h++) {
+                    int need = WwData.Recipe[p * 6 + h];
+                    if (need == 0) { continue; }
+                    string s = WwL.Herb(h) + "×" + Convert.ToString(need);
+                    WwUi.TL(rx, y + 35, s, g.herbs[h] >= need ? WwData.HerbColor[h] : 0xFFFF7A6A, 12, false, lw - 56);
+                    rx += G.Measure(s, 12) + 10;
+                }
+            } else {
+                WwUi.TL(lx + 46, y + 35, WwL.Fmt(Tr.T("tab.136", "丹房 {0} 级解锁（或奇遇、秘境习得）"), Convert.ToString(WwData.RecipeLv[p])), 0xFF5F6F6C, 12, false, lw - 56);
+            }
+            if (g.CanCraft(p)) { WwUi.TR(lx + lw - 10, y + 24, Tr.T("tab.137", "可炼"), 0xFF8FE0A0, 12, true, 60); }
+            if (hov) { Ui.Tip(lx - 250, y, WwL.Pill(p), WwL.PillDesc(p)); }
+            if (Ui.Click(lx, y, lw, 48)) { a.selRecipe = p; Sfx.Tick(); }
+        }
+        int sp = a.selRecipe;
+        double by = Y1 - 56;
+        bool can = g.CanCraft(sp);
+        if (WwUi.Btn(lx, by, 150, 50, Tr.T("tab.138", "亲自控火"), 0xFFB0542E, can, 17)) { a.alch.Start(a, sp); }
+        if (WwUi.Btn(lx + 160, by, 130, 50, Tr.T("tab.139", "快速炼制"), 0xFF6A5A3A, can, 16)) { g.Craft(sp, g.QuickQuality()); WwAudio.Fire(); }
+        if (can) { a.Mark(7, lx, by, 150, 50); }
+        bool autoOk = ad != null;
+        if (WwUi.Btn(lx + 300, by, X1 - lx - 300, 50, g.autoPill == sp ? Tr.T("tab.140", "取消自动") : Tr.T("tab.141", "设为自动"), 0xFF2F6A5E, autoOk && g.RecipeOk(sp), 15)) { g.autoPill = g.autoPill == sp ? -1 : sp; Sfx.Tick(); }
+        if (Ui.Hit(lx, by, 150, 50)) { Ui.Tip(lx, by - 104, Tr.T("tab.138", "亲自控火"), Tr.T("tab.142", "八息之内点击（或空格）添柴，让火候停留在金色区间：在区间内越久，成丹越多（下品 1 枚 → 极品 4 枚）。")); }
+        if (Ui.Hit(lx + 160, by, 130, 50)) { Ui.Tip(lx + 100, by - 92, Tr.T("tab.139", "快速炼制"), Tr.T("tab.143", "省事但多为下品、中品（1–2 枚）。火灵根品质更好。")); }
+        WwUi.TL(X0, Y1 - 12, Tr.T("tab.144", "药材来自历练掉落、灵田产出、宗门任务与奇遇。"), 0xFF5F7A74, 12, false, 628);
+    }
+
+    // ======================= 洞府 =======================
+    static void Cave(WwApp a) {
+        WwGame g = a.g;
+        // 洞府全景
+        double sy = Y0; double sh = 150;
+        G.RGrad(X0, sy, X1 - X0, sh, 12, 0xFF17302E, 0xFF0B1514);
+        for (int i = 0; i < 32; i++) {
+            double x = X0 + i * 20;
+            double h = 50 + 30 * Math.Sin(i * 0.7 + 1) + 14 * Math.Sin(i * 1.9);
+            G.Rect(x, sy + sh - 20 - h, 21, h, 0x50224440);
+        }
+        G.Rect(X0, sy + sh - 22, X1 - X0, 22, 0xFF1E2A22);
+        for (int i = 0; i < 8; i++) {
+            double cx = X0 + 40 + i * 78;
+            WwInk.Pavilion(cx, sy + sh - 22, 0.62, g.bld[i], i == 0 ? 0xFF7FD6BE : (i == 3 ? 0xFFFF9C4A : (i == 7 ? 0xFF9FB8FF : 0xFFF2CE73)), a.time);
+            if (g.DiscAt(i) != null) { WwInk.Disciple(cx + 26, sy + sh - 30, 0.6, 0xFF7A3A2A, a.time); }
+        }
+        if (g.bld[0] > 0) { for (int k = 0; k < 6; k++) { double ph = (a.time * 0.3 + k / 6.0) % 1.0; G.Circle(X0 + 40 + Math.Sin(k * 2.0) * 30, sy + sh - 40 - ph * 90, 2.2, G.A(WwArt.JadeHi, 1 - ph)); } }
+        G.RStroke(X0, sy, X1 - X0, sh, 12, 0x503C6A62, 1);
+        WwUi.TL(X0 + 12, sy + 16, Tr.T("tab.145", "云阶洞府"), WwArt.Gold, 15, true, 300);
+        // 建筑卡
+        for (int i = 0; i < 8; i++) {
+            double x = X0 + (i % 2) * 318; double y = Y0 + 160 + (i / 2) * 101; double w = 310; double h = 94;
+            bool open = g.BldOpen(i);
+            bool hov = Ui.Hit(x, y, w, h);
+            WwTabs.Card(x, y, w, h, open ? 0xFF3C6A62 : 0xFF2A3432, hov && open);
+            G.Circle(x + 30, y + 32, 20, 0xFF0A1416);
+            G.Ring(x + 30, y + 32, 20, open ? WwArt.Gold : 0xFF3F504C, 1.5);
+            G.TextC(x + 30, y + 32, Txt.First(WwL.Bld(i)), open ? 0xFFFFF4E0 : 0xFF4F5F5C, 18, true);
+            WwUi.TL(x + 58, y + 18, WwL.Bld(i), open ? WwArt.Paper : 0xFF4F5F5C, 16, true, w - 140);
+            G.TextL(x + 58 + Math.Min(w - 140, G.Measure(WwL.Bld(i), WwUi.Size(WwL.Bld(i), w - 140, 16))) + 8, y + 19, "Lv." + Convert.ToString(g.bld[i]), WwArt.Gold, 13, true);
+            if (!open) {
+                WwUi.TL(x + 58, y + 44, WwL.Fmt(Tr.T("tab.146", "{0} 开放"), WwData.RealmName(WwData.BldStage[i])), 0xFFFF8A7A, 12, false, w - 70);
+                continue;
+            }
+            WwUi.TL(x + 58, y + 42, WwTabs.BldEffect(g, i), WwArt.JadeHi, 12, false, w - 70);
+            bool maxed = g.bld[i] >= WwData.BldMax[i];
+            double c = g.BldCost(i);
+            bool can = !maxed && g.stones >= c;
+            WwUi.TL(x + 12, y + 74, maxed ? Tr.T("tab.147", "已至顶级") : WwL.Fmt(Tr.T("tab.148", "需 {0} 灵石"), WwData.N(c)), maxed ? WwArt.Gold : (can ? WwArt.Gold : 0xFFFF7A6A), 12, true, w - 106);
+            if (WwUi.Btn(x + w - 92, y + 52, 80, 34, Tr.T("tab.149", "修缮"), 0xFF2F8A74, can, 15)) { g.Upgrade(i); }
+            if (i == 0) { a.Mark(5, x + w - 92, y + 52, 80, 34); }
+            if (i == 4 && g.quest == 12) { a.Mark(12, x + w - 92, y + 52, 80, 34); }
+            if (i == 0 || i == 1 || i == 2 || i == 3 || i == 6) {
+                WwDisciple d = g.DiscAt(i);
+                double dx = x + w - 30; double dy = y + 22;
+                bool dh = Ui.Hit(dx - 14, dy - 14, 28, 28);
+                G.Circle(dx, dy, 13, d != null ? 0xFF3A2A1E : 0xFF0A1416);
+                G.Ring(dx, dy, 13, d != null ? 0xFFFFE7A8 : 0x603C6A62, 1.2);
+                G.TextC(dx, dy, d != null ? Txt.First(d.Disp()) : "+", d != null ? 0xFFFFE7A8 : 0xFF5F7A74, 13, true);
+                if (dh) { Ui.Tip(dx - 200, dy + 20, Tr.T("tab.150", "驻守弟子"), d != null ? WwL.Fmt(Tr.T("tab.151", "{0}（{1} 星 Lv.{2}）效率 ×{3}。点击更换或撤回。"), d.Disp(), Convert.ToString(d.stars), Convert.ToString(d.level), WwData.Dec(g.DiscBonus(i))) : (g.disc.Count == 0 ? Tr.T("tab.152", "在「宗门」招收弟子后可派驻，提高产出。") : Tr.T("tab.153", "点击派驻一名空闲弟子。"))); }
+                if (Ui.Click(dx - 14, dy - 14, 28, 28)) { WwTabs.CycleDisc(a, i); }
+            }
+        }
+    }
+    static void CycleDisc(WwApp a, int b) {
+        WwGame g = a.g;
+        int cur = -1;
+        for (int i = 0; i < g.disc.Count; i++) { if (g.disc[i].assign == b) { cur = i; } }
+        for (int k = 1; k <= g.disc.Count; k++) {
+            int i = (cur + k) % g.disc.Count;
+            if (i == cur) { break; }
+            if (g.disc[i].assign == -1 && g.disc[i].injured <= 0) { WwWorld.Assign(g, i, b); Sfx.Tick(); return; }
+        }
+        if (cur >= 0) { g.disc[cur].assign = -1; Sfx.Tick(); a.Toast(Tr.T("tab.154", "弟子已撤回")); }
+        else { a.Toast(g.disc.Count == 0 ? Tr.T("tab.155", "尚无弟子，先去「宗门」招收") : Tr.T("tab.156", "没有空闲弟子")); }
+    }
+    static string BldEffect(WwGame g, int i) {
+        int l = g.bld[i];
+        if (i == 0) { return WwL.Fmt(Tr.T("tab.157", "灵气 +{0}% → +{1}%"), Convert.ToString(l * 25), Convert.ToString((l + 1) * 25)); }
+        if (i == 1) { return WwL.Fmt(Tr.T("tab.158", "每分钟药材 {0} → {1}"), Convert.ToString(l), Convert.ToString(l + 1)); }
+        if (i == 2) { return WwL.Fmt(Tr.T("tab.159", "每分钟铁精 {0} → {1}{2}"), Convert.ToString(l), Convert.ToString(l + 1), (l >= 10 ? Tr.T("tab.160", "（偶得灵玉髓）") : "")); }
+        if (i == 3) { return WwL.Fmt(Tr.T("tab.161", "火候区间 {0} · 解锁丹方"), WwData.Pct(g.AlchemyBand())); }
+        if (i == 4) { return WwL.Fmt(Tr.T("tab.162", "可锻 {0} · 淬炼 +{1}%"), (l <= 0 ? "—" : WwL.Fmt(Tr.T("tab.102", "{0}阶"), WwL.Tier(Math.Min(7, l - 1)))), Convert.ToString(l * 2)); }
+        if (i == 5) { return WwL.Fmt(Tr.T("tab.163", "已得功法点 {0} → {1}"), Convert.ToString(l), Convert.ToString(l + 1)); }
+        if (i == 6) { return WwL.Fmt(Tr.T("tab.164", "任务成功 +{0}% · 经验 +{1}%"), Convert.ToString(l * 4), Convert.ToString(l * 20)); }
+        return WwL.Fmt(Tr.T("tab.165", "离线上限 {0} 小时 · 减伤 +{1}%"), WwData.Dec(g.OfflineCapH()), Convert.ToString(l * 2));
+    }
+
+    // ======================= 宗门 =======================
+    static void Sect(WwApp a) {
+        WwGame g = a.g;
+        double lw = 270;
+        int rk = g.SectRank();
+        WwTabs.Card(X0, Y0, lw, 92, WwArt.Gold, false);
+        WwUi.TL(X0 + 14, Y0 + 20, WwL.Fmt(Tr.T("tab.166", "宗门 · {0}"), WwL.Rank(rk)), WwArt.Gold, 18, true, lw * 0.5);
+        int nextRep = rk + 1 < WwData.RankRep.Length ? WwData.RankRep[rk + 1] : WwData.RankRep[rk];
+        WwUi.TR(X0 + lw - 14, Y0 + 20, WwL.Fmt(Tr.T("tab.167", "声望 {0}{1}"), Convert.ToString(g.rep), (rk + 1 < WwData.RankRep.Length ? "/" + Convert.ToString(nextRep) : "")), 0xFFBFE6FF, 13, false, lw * 0.45);
+        double rf = rk + 1 < WwData.RankRep.Length ? (double)(g.rep - WwData.RankRep[rk]) / (nextRep - WwData.RankRep[rk]) : 1;
+        WwArt.Bar(X0 + 14, Y0 + 38, lw - 28, 8, rf, 0xFF4F8FA8, 0xFFBFE6FF);
+        WwUi.TL(X0 + 14, Y0 + 64, WwL.Fmt(Tr.T("tab.168", "弟子 {0}/{1} · 任务栏 {2}"), Convert.ToString(g.disc.Count), Convert.ToString(g.DiscCap()), Convert.ToString(Math.Min(5, 3 + rk / 2))), WwArt.Dim, 13, false, lw - 28);
+        double rc = WwWorld.RecruitCost(g);
+        bool canR = g.disc.Count < g.DiscCap() && g.stones >= rc;
+        if (WwUi.Btn(X0, Y0 + 100, lw, 44, g.disc.Count >= g.DiscCap() ? Tr.T("tab.169", "弟子已满") : WwL.Fmt(Tr.T("tab.170", "招收弟子 · {0} 灵石"), WwData.N(rc)), 0xFF7A5A2A, canR, 15)) { WwWorld.Recruit(g); }
+        a.Mark(13, X0, Y0 + 100, lw, 44);
+        // 弟子名录
+        double ly = Y0 + 156;
+        if (g.disc.Count == 0) { WwArt.Wrap(X0 + 6, ly + 10, lw - 12, Tr.T("tab.171", "门下尚无弟子。弟子可驻守洞府提高产出，也可外出执行宗门任务换取灵石、材料与声望。"), WwArt.Dim, 13, 20); }
+        WwMission selM = a.selMission >= 0 && a.selMission < g.miss.Count ? g.miss[a.selMission] : null;
+        if (selM != null && selM.running) { selM = null; }
+        for (int i = 0; i < g.disc.Count && i < 11; i++) {
+            WwDisciple d = g.disc[i];
+            double y = ly + i * 48;
+            bool inTeam = a.team.Contains(i);
+            bool free = WwWorld.DiscFree(g, i);
+            bool hov = Ui.Hit(X0, y, lw, 44);
+            G.RRect(X0, y, lw, 44, 8, inTeam ? 0xFF2A3A26 : (hov ? 0xFF15282A : 0xFF0F1D1F));
+            G.RStroke(X0, y, lw, 44, 8, inTeam ? WwArt.Gold : G.A(WwData.RootColor[d.root], 0.3), inTeam ? 1.5 : 1);
+            WwInk.Disciple(X0 + 20, y + 26, 0.7, G.Lerp(WwData.RootColor[d.root], 0xFF203030, 0.5), a.time);
+            WwUi.TL(X0 + 38, y + 14, d.Disp(), WwArt.Paper, 14, true, 150);
+            WwInk.Stars(X0 + 38 + Math.Min(150, G.Measure(d.Disp(), WwUi.Size(d.Disp(), 150, 14))) + 12, y + 14, d.stars, 5, 10);
+            WwUi.TL(X0 + 38, y + 32, WwL.Fmt(Tr.T("tab.172", "Lv.{0} · 战力 {1}"), Convert.ToString(d.level), WwData.N(d.Power())), WwArt.Dim, 11, false, lw - 100);
+            string stt = d.injured > 0 ? WwL.Fmt(Tr.T("tab.173", "负伤 {0}"), WwData.Clock(d.injured)) : (d.assign >= 100 ? Tr.T("tab.174", "外出") : (d.assign >= 0 ? WwL.Fmt(Tr.T("tab.175", "驻守{0}"), WwL.Bld(d.assign)) : Tr.T("tab.176", "空闲")));
+            WwUi.TR(X0 + lw - 10, y + 22, stt, d.injured > 0 ? 0xFFFF8A7A : (d.assign == -1 ? 0xFF8FE0A0 : 0xFFBFE6FF), 12, true, 96);
+            if (Ui.Click(X0, y, lw, 44)) {
+                if (selM == null) { a.Toast(Tr.T("tab.177", "先在右侧选择一项任务，再点弟子编队")); }
+                else if (inTeam) { a.team.Remove(i); Sfx.Tick(); }
+                else if (!free) { a.Toast(Tr.T("tab.178", "该弟子外出或负伤中")); }
+                else if (a.team.Count >= 3) { a.Toast(Tr.T("tab.179", "每队至多三人")); }
+                else { a.team.Add(i); Sfx.Tick(); }
+            }
+        }
+        // 任务榜
+        double mx0 = X0 + lw + 12; double mw = X1 - mx0;
+        WwUi.TL(mx0, Y0 + 12, Tr.T("tab.180", "宗门任务榜"), WwArt.Gold, 17, true, mw - 120);
+        double rfc = WwWorld.RefreshCost(g);
+        if (WwUi.Btn(X1 - 110, Y0, 110, 28, Tr.T("tab.181", "刷新榜单"), 0xFF3E5A5E, g.stones >= rfc && g.disc.Count > 0, 13)) { WwWorld.Refresh(g); a.selMission = -1; a.team.Clear(); }
+        if (Ui.Hit(X1 - 110, Y0, 110, 28)) { Ui.Tip(X1 - 240, Y0 + 34, Tr.T("tab.181", "刷新榜单"), WwL.Fmt(Tr.T("tab.182", "花费 {0} 灵石，替换所有未进行的任务。"), WwData.N(rfc))); }
+        if (g.disc.Count == 0) { WwUi.TL(mx0, Y0 + 60, Tr.T("tab.183", "招收弟子后开放任务榜。"), WwArt.Dim, 13, false, mw); return; }
+        for (int i = 0; i < g.miss.Count; i++) {
+            WwMission m = g.miss[i];
+            double y = Y0 + 34 + i * 106; double h = 98;
+            bool sel = a.selMission == i;
+            bool hov = Ui.Hit(mx0, y, mw, h);
+            WwTabs.Card(mx0, y, mw, h, sel ? WwArt.Gold : 0xFF3C6A62, hov || sel);
+            WwUi.TL(mx0 + 12, y + 16, WwL.Mission(m.name), WwArt.Paper, 15, true, mw * 0.45);
+            WwInk.Stars(mx0 + 20 + Math.Min(mw * 0.45, G.Measure(WwL.Mission(m.name), WwUi.Size(WwL.Mission(m.name), mw * 0.45, 15))), y + 16, m.tier, 5, 11);
+            WwUi.TR(mx0 + mw - 12, y + 16, WwL.Fmt(Tr.T("tab.184", "需战力 {0} · {1}"), WwData.N(m.req), WwData.Dur(m.dur)), WwArt.Dim, 12, false, mw * 0.5);
+            WwUi.TL(mx0 + 12, y + 40, WwL.Fmt(Tr.T("tab.185", "灵石 {0} · {1} {2} · {3} {4} · 声望 {5}"), WwData.N(m.stones), WwL.Mat(m.mat), Convert.ToString(m.matN), WwL.Herb(m.herb), Convert.ToString(m.herbN), Convert.ToString(m.rep)), WwArt.Gold, 12, false, mw - 24);
+            if (m.running) {
+                double fr = 1 - m.left / m.dur;
+                WwArt.Bar(mx0 + 12, y + 62, mw - 24, 10, fr, 0xFF4F8FA8, 0xFFBFE6FF);
+                string names = "";
+                for (int k = 0; k < m.team.Count; k++) { if (m.team[k] < g.disc.Count) { names = names + (k > 0 ? Tr.T("sep.enum", "、") : "") + g.disc[m.team[k]].Disp(); } }
+                WwUi.TL(mx0 + 12, y + 86, WwL.Fmt(Tr.T("tab.186", "{0} 外出中 · 剩余 {1} · 成功率 {2}"), names, WwData.Clock(m.left), WwData.Pct(WwWorld.Chance(g, m, WwWorld.TeamPower(g, m.team)))), 0xFFBFE6FF, 12, false, mw - 24);
+            } else if (sel) {
+                double pw = WwWorld.TeamPower(g, a.team);
+                WwUi.TL(mx0 + 12, y + 66, WwL.Fmt(Tr.T("tab.187", "队伍 {0}/3 · 战力 {1} · 成功率 {2}"), Convert.ToString(a.team.Count), WwData.N(pw), (a.team.Count > 0 ? WwData.Pct(WwWorld.Chance(g, m, pw)) : "—")), a.team.Count > 0 ? 0xFF8FE0A0 : WwArt.Dim, 13, true, mw - 120);
+                WwUi.TL(mx0 + 12, y + 86, Tr.T("tab.188", "点击左侧弟子编队"), WwArt.Dim, 11, false, mw - 120);
+                if (WwUi.Btn(mx0 + mw - 102, y + 56, 90, 36, Tr.T("tab.189", "派 遣"), 0xFF2F8A74, a.team.Count > 0, 15)) {
+                    if (WwWorld.Dispatch(g, i, a.team)) { a.team = new List<int>(); a.selMission = -1; Sfx.Stamp(); }
+                }
+                a.Mark(14, mx0 + mw - 102, y + 56, 90, 36);
+            } else {
+                WwUi.TL(mx0 + 12, y + 70, Tr.T("tab.190", "点击选择此任务"), WwArt.Dim, 12, false, mw - 24);
+                a.Mark(14, mx0, y, mw, h);
+            }
+            if (!m.running && Ui.Click(mx0, y, mw, h)) {
+                if (a.selMission != i) { a.selMission = i; a.team = WwTabs.AutoTeam(g, m); Sfx.Tick(); }
+            }
+        }
+    }
+    static List<int> AutoTeam(WwGame g, WwMission m) {
+        List<int> t = new List<int>();
+        List<int> free = new List<int>();
+        for (int i = 0; i < g.disc.Count; i++) { if (WwWorld.DiscFree(g, i) && g.disc[i].assign == -1) { free.Add(i); } }
+        while (t.Count < 3 && free.Count > 0) {
+            int best = 0;
+            for (int k = 1; k < free.Count; k++) { if (g.disc[free[k]].Power() > g.disc[free[best]].Power()) { best = k; } }
+            t.Add(free[best]); free.RemoveAt(best);
+            if (WwWorld.Chance(g, m, WwWorld.TeamPower(g, t)) >= 0.8) { break; }
+        }
+        return t;
+    }
+
+    // ======================= 轮回 =======================
+    public static double TalX(int i) { return X0 + 330 + (i / 5) * 102; }
+    public static double TalY(int i) { return Y0 + 50 + (i % 5) * 80; }
+    static void Rebirth(WwApp a) {
+        WwGame g = a.g;
+        double lw = 300;
+        WwTabs.Card(X0, Y0, lw, Y1 - Y0, 0xFFE2B8FF, false);
+        double cx = X0 + lw / 2; double cy = Y0 + 120;
+        G.Glow(cx, cy, 160, 0xFFE2B8FF, 70);
+        for (int i = 0; i < 3; i++) { G.Ring(cx, cy, 46 + i * 22 + Math.Sin(a.time * 1.2 + i) * 4, G.A(0xFFE2B8FF, 0.5 - i * 0.12), 2); }
+        for (int i = 0; i < 8; i++) { double an = a.time * 0.4 + i * Math.PI / 4; G.Circle(cx + Math.Cos(an) * 96, cy + Math.Sin(an) * 96, 2.5, G.A(0xFFE2B8FF, 0.6)); }
+        G.TextC(cx, cy - 6, Convert.ToString(g.dao), 0xFFFFF4FF, 40, true);
+        WwUi.TC(cx, cy + 28, Tr.T("ui.061", "道心"), 0xFFE2B8FF, 15, true, 200);
+        double ty = Y0 + 250;
+        WwUi.TL(X0 + 18, ty, WwL.Fmt(Tr.T("tab.191", "本世境界：{0}"), WwData.RealmName(g.stage)), WwArt.Paper, 14, true, 264);
+        WwUi.TL(X0 + 18, ty + 26, WwL.Fmt(Tr.T("tab.192", "轮回可得：道心 +{0}{1}"), Convert.ToString(g.RebirthGain()), (g.ascended ? Tr.T("tab.193", "（飞升 ×2）") : "")), 0xFFE2B8FF, 15, true, 264);
+        WwUi.TL(X0 + 18, ty + 50, WwL.Fmt(Tr.T("tab.194", "再进一层可得：+{0}"), Convert.ToString(WwData.RebirthGain(Math.Min(WwData.MaxStage, Math.Max(g.stage + 1, WwData.RebirthStage))))), WwArt.Dim, 12, false, 264);
+        WwUi.TL(X0 + 18, ty + 72, WwL.Fmt(Tr.T("tab.195", "轮回 {0} 次 · 本世 {1}"), Convert.ToString(g.rebirths), WwData.Dur(g.lifeTime)), WwArt.Dim, 12, false, 264);
+        WwArt.Wrap(X0 + 18, ty + 96, lw - 36, Tr.T("tab.196", "转世后境界、灵石、洞府、功法、丹药与法宝清零；道心天赋、成就、图鉴、宗门弟子与已开地域永久保留。每世可重新择一灵根。"), 0xFFB8C8C0, 12, 18);
+        bool can = g.CanRebirth();
+        if (WwUi.Btn(X0 + 30, Y1 - 76, lw - 60, 56, can ? Tr.T("ui.020", "轮回转世") : Tr.T("tab.197", "元婴后可轮回"), 0xFF7A4AA8, can, 20)) { a.modal = 7; }
+        a.Mark(20, X0 + 30, Y1 - 76, lw - 60, 56);
+        // 天赋树
+        string[] br = new string[] { Tr.T("tab.198", "悟"), Tr.T("tab.199", "战"), Tr.T("tab.200", "运") };
+        for (int b = 0; b < 3; b++) {
+            WwUi.TC(TalX(b * 5), Y0 + 14, br[b], 0xFFE2B8FF, 17, true, 96);
+            for (int r = 0; r < 4; r++) { WwInk.Brush(TalX(b * 5), TalY(b * 5 + r), TalX(b * 5), TalY(b * 5 + r + 1), 4, g.talent[b * 5 + r] > 0 ? 0x90E2B8FF : 0x30C8D8D0); }
+        }
+        for (int i = 0; i < 15; i++) {
+            double x = TalX(i); double y = TalY(i);
+            int lv = g.talent[i]; int mx = WwData.TalentMax[i];
+            bool ok = g.TalentOk(i);
+            double c = WwData.TalentCost(i, lv);
+            bool can2 = ok && lv < mx && g.dao >= c;
+            bool sel = a.selTalent == i;
+            if (can2) { G.Glow(x, y, 44, 0xFFE2B8FF, (int)(60 + 40 * Math.Sin(a.time * 4 + i))); }
+            if (sel) { G.Glow(x, y, 46, WwArt.Gold, 110); }
+            G.Circle(x, y, 24, lv > 0 ? 0xFF3A2A4A : 0xFF0A1416);
+            G.Arc(x, y, 21, 25, -90, -90 + (int)(360.0 * lv / mx), 0xFFE2B8FF);
+            G.Ring(x, y, 24, sel ? WwArt.Gold : (ok ? 0xA0E2B8FF : 0x403C4A48), sel ? 2.5 : 1.5);
+            G.TextC(x, y - 1, Txt.First(WwL.Talent(i)), ok ? 0xFFFFF4FF : 0xFF4F5F5C, 18, true);
+            G.RRect(x - 28, y + 27, 56, 15, 7, 0xE00C1718);
+            WwUi.TC(x, y + 34, WwL.Talent(i), ok ? WwArt.Paper : 0xFF4F5F5C, 11, false, 56);
+            G.TextC(x + 22, y - 21, Convert.ToString(lv), lv >= mx ? WwArt.Gold : 0xFFE2B8FF, 10, true);
+            if (Ui.Click(x - 26, y - 26, 52, 52)) { if (sel && can2) { g.BuyTalent(i); } else { a.selTalent = i; Sfx.Tick(); } }
+            if (Ui.Hit(x - 26, y - 26, 52, 52)) { Ui.Tip(x - 260, y - 20, WwL.Talent(i) + "  " + Convert.ToString(lv) + "/" + Convert.ToString(mx), WwL.Fmt(Tr.T("tab.201", "{0}。下一级需道心 {1}"), WwL.TalentDesc(i), WwData.N(c))); }
+        }
+        int s = a.selTalent;
+        double dy = Y1 - 120;
+        double dx = X0 + lw + 12;
+        WwTabs.Card(dx, dy, X1 - dx, 120, 0xFFE2B8FF, false);
+        int sl = g.talent[s];
+        WwUi.TL(dx + 14, dy + 22, WwL.Talent(s) + "  " + Convert.ToString(sl) + "/" + Convert.ToString(WwData.TalentMax[s]), 0xFFE2B8FF, 17, true, X1 - dx - 160);
+        WwArt.Wrap(dx + 14, dy + 40, X1 - dx - 160, WwL.TalentDesc(s), WwArt.Paper, 13, 18);
+        WwUi.TL(dx + 14, dy + 100, sl >= WwData.TalentMax[s] ? Tr.T("tab.202", "已圆满") : (g.TalentOk(s) ? WwL.Fmt(Tr.T("tab.203", "需道心 {0}"), WwData.N(WwData.TalentCost(s, sl))) : WwL.Fmt(Tr.T("tab.204", "需先参悟「{0}」"), WwL.Talent(WwData.TalentPre[s]))), WwArt.Gold, 12, false, X1 - dx - 160);
+        bool ok2 = g.TalentOk(s) && sl < WwData.TalentMax[s] && g.dao >= WwData.TalentCost(s, sl);
+        if (WwUi.Btn(X1 - 132, dy + 34, 118, 50, Tr.T("tab.205", "参 悟"), 0xFF7A4AA8, ok2, 18)) { g.BuyTalent(s); }
+    }
+}

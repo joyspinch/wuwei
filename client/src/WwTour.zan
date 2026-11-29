@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using Game.Foundation.Gui;
+using Kit;
+
+// 离屏巡演：KIT_OFFSCREEN=1 WW_TOUR=目录 ./build/mac/wuwei → 依次截取全部界面（独立存档 ~/.zan-wuwei-tour）。
+public class WwTour {
+    static void Grow(WwApp a, int stage) {
+        WwGame g = a.g;
+        int guard = 0;
+        while (g.stage < stage && guard < 4000) {
+            g.Click(); g.Click();
+            WwSim.Policy(g, 0);
+            if (g.tribActive) { WwSim.SimTrib(g); }
+            a.Fast(3);
+            guard++;
+        }
+        if (g.expActive) { WwWorld.ExpEnd(g, false, true); }
+        if (g.secActive) { WwWorld.SecEnd(g); }
+        g.events.Clear(); a.modal = 0; g.expResult = null;
+    }
+    public static double Step(WwApp a, int s) {
+        WwGame g = a.g;
+        if (s == 0) { a.store.SetInt("ver", 0); a.store.Save(); a.hasSave = false; return 1.6; }
+        if (s == 1) { a.Shot("ww-01-title"); a.Begin(true); return 0.5; }
+        if (s == 2) { a.Shot("ww-02-intro"); WwModals.introStep = 0; a.modal = 6; return 0.5; }
+        if (s == 3) { a.Shot("ww-03-root"); a.g.ChooseRoot(0); a.modal = 0; return 0.2; }
+        if (s == 4) { for (int i = 0; i < 6; i++) { g.Click(); } return 0.35; }
+        if (s == 5) { a.Shot("ww-04-start"); return 0.1; }
+        if (s == 6) { WwTour.Grow(a, 3); g.qi = g.QiCap(); a.qiShown = g.qi; a.DoBreak(); return 0.6; }
+        if (s == 7) { a.Shot("ww-05-break"); a.bigT = 9; g.techPts += 3; a.tab = 2; a.tabT = 1; a.selTech = 0; return 0.3; }
+        if (s == 8) { a.Shot("ww-06-tech"); a.tab = 0; a.fightMode = 0; a.selZone = 0; g.StartFarm(0, false); a.Fast(2); return 1.2; }
+        if (s == 9) { a.Shot("ww-07-farm"); g.herbs[0] += 6; g.herbs[1] += 3; a.tab = 4; a.tabT = 1; a.alch.Start(a, 0); a.alch.t = 4.6; a.alch.inBand = 3.7; a.alch.heat = 0.6; return 0.3; }
+        if (s == 10) { a.Shot("ww-08-alchemy"); a.alch.active = false; WwTour.Grow(a, 10); g.stones += 5000; return 0.2; }
+        if (s == 11) { a.tab = 5; a.tabT = 1; return 0.4; }
+        if (s == 12) {
+            a.Shot("ww-09-cave");
+            g.mats[0] += 60; g.mats[1] += 30; g.stones += 20000; if (g.bld[4] < 2) { g.bld[4] = 2; }
+            for (int i = 0; i < 3; i++) { g.GainItem(g.MakeItem(i % 4, Math.Min(1, g.ForgeCap()), 30), Tr.T("tour.001", "巡演")); }
+            g.GainItem(g.MakeItem(0, 1, 60), Tr.T("tour.001", "巡演"));
+            a.tab = 3; a.tabT = 1; a.selBag = 0; a.forgeSlot = 2; a.forgeTier = 0;
+            return 0.4;
+        }
+        if (s == 13) {
+            a.Shot("ww-10-gear");
+            g.stones += 50000;
+            while (g.disc.Count < 4 && g.disc.Count < g.DiscCap()) { g.stones += WwWorld.RecruitCost(g); WwWorld.Recruit(g); }
+            if (g.disc.Count < 4) { g.rep = 200; while (g.disc.Count < 4) { g.stones += WwWorld.RecruitCost(g); WwWorld.Recruit(g); } }
+            WwWorld.EnsureBoard(g);
+            WwWorld.Assign(g, 0, 0);
+            List<int> t = new List<int>(); t.Add(1);
+            WwWorld.Dispatch(g, 0, t);
+            a.Fast(40);
+            a.tab = 6; a.tabT = 1; a.selMission = 1; a.team = new List<int>(); a.team.Add(2); a.team.Add(3);
+            return 0.4;
+        }
+        if (s == 14) {
+            a.Shot("ww-11-sect");
+            g.tokens = 3; g.StopFarm();
+            WwWorld.ExpStart(g, Math.Min(1, g.zoneOpen - 1));
+            for (int k = 0; k < 2; k++) {
+                if (g.expPhase == 0) { WwWorld.ExpGo(g, g.nodes[g.expCur].links[0]); }
+                int guard = 0;
+                while (g.battle.active && guard < 2000) { g.TickBattle(0.1); guard++; }
+                if (g.expPhase == 2) { WwWorld.EvChoose(g, 1); }
+                g.hp = g.MaxHp();
+            }
+            g.events.Clear();
+            a.tab = 0; a.tabT = 1;
+            return 0.4;
+        }
+        if (s == 15) { a.Shot("ww-12-explore"); g.expPhase = 2; g.expEvent = 5; g.evSeen[5] = 1; return 0.3; }
+        if (s == 16) {
+            a.Shot("ww-13-event");
+            WwWorld.EvChoose(g, 0);
+            WwWorld.ExpEnd(g, false, true);
+            g.events.Clear(); a.modal = 0;
+            g.stage = 11; g.maxStage = Math.Max(g.maxStage, 11);
+            g.qi = g.QiCap();
+            g.tribActive = true; g.tribAscend = false;
+            a.trib.Begin(a, false); a.trib.phase = 1;
+            for (int i = 0; i < 40; i++) { a.trib.Update(a, 0.05); }
+            return 0.25;
+        }
+        if (s == 17) { a.Shot("ww-14-trib"); for (int i = 0; i < 1200 && a.trib.phase == 1; i++) { if (i % 3 == 0) { for (int k = 0; k < a.trib.sig.Count; k++) { WwSigil sg = a.trib.sig[k]; if (sg.state == 0 && sg.life / sg.dur > 0.6 && k % 5 != 4) { a.trib.Key(a); break; } } } a.trib.Update(a, 0.05); } return 0.7; }
+        if (s == 18) {
+            a.Shot("ww-15-trib-result");
+            g.FinishTrib(true, false); a.trib.phase = 0; g.tribActive = false;
+            g.events.Clear(); a.bigT = 9;
+            g.keys = 3; g.secAuto = true;
+            WwWorld.SecStart(g, 0);
+            a.Fast(25);
+            a.tab = 1; a.tabT = 1;
+            return 0.9;
+        }
+        if (s == 19) {
+            a.Shot("ww-16-secret");
+            WwWorld.SecEnd(g); g.events.Clear(); a.modal = 10;
+            return 0.3;
+        }
+        if (s == 20) {
+            a.Shot("ww-17-result");
+            a.modal = 0;
+            g.dao += 40; g.BuyTalent(0); g.BuyTalent(0); g.BuyTalent(5); g.BuyTalent(10); g.BuyTalent(1);
+            a.tab = 7; a.tabT = 1; a.selTalent = 1;
+            return 0.3;
+        }
+        if (s == 21) { a.Shot("ww-18-rebirth"); a.modal = 3; a.newAch = 0; return 0.3; }
+        if (s == 22) { a.Shot("ww-19-achievements"); a.modal = 4; a.codexTab = 0; return 0.3; }
+        if (s == 23) { a.Shot("ww-20-codex"); a.codexTab = 2; return 0.2; }
+        if (s == 24) { a.Shot("ww-21-codex-gear"); a.modal = 1; return 0.3; }
+        if (s == 25) { a.Shot("ww-22-settings"); a.modal = 2; return 0.3; }
+        if (s == 26) {
+            a.Shot("ww-23-pause"); a.modal = 0;
+            g.StartFarm(Math.Max(0, g.zoneOpen - 2), false);
+            a.Save();
+            a.store.Set("savedAt", Convert.ToString(DateTime.GetCurrentUnixMilliseconds() / 1000L - 3 * 3600));
+            a.store.Save();
+            a.screen = 0; a.hasSave = true; a.time = 3;
+            return 0.4;
+        }
+        if (s == 27) { a.Shot("ww-24-title-continue"); a.Begin(false); return 0.5; }
+        if (s == 28) { a.Shot("ww-25-offline"); a.modal = 0; a.g.Rebirth(); a.g.events.Clear(); a.modal = 6; return 0.4; }
+        if (s == 29) { a.Shot("ww-26-reroot"); a.g.ChooseRoot(2); a.modal = 8; a.bigText = null; return 1.0; }
+        if (s == 30) { a.Shot("ww-27-ascend"); return -1; }
+        return 1;
+    }
+}

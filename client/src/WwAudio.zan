@@ -1,0 +1,222 @@
+using System;
+using System.IO;
+using System.Media;
+using Kit;
+
+// 云阶问道专属音频：程序化合成的古琴 + 竹笛配乐（可调音量）与钟磬、雷鸣、风声等音效。零外部素材。
+public class WwAudio {
+    const int Rate = 22050;
+    static AudioClip music; static AudioVoice voice;
+    static AudioClip sBell; static AudioClip sThunder; static AudioClip sWind; static AudioClip sChime; static AudioClip sGong; static AudioClip sFire;
+    static bool ok;
+    public static double musicVol = 0.7;
+    public static double sfxVol = 0.8;
+    static KRng rng;
+
+    public static void Init() {
+        if (Environment.GetEnvironmentVariable("KIT_MUTE") == "1") { return; }
+        if (!Audio.IsOpen()) { return; }
+        WwAudio.rng = new KRng(777);
+        string dir = Path.Combine(Path.GetTempPath(), "zan-wuwei-audio-v3");
+        if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); }
+        WwAudio.sBell = WwAudio.Make(dir, "bell", WwAudio.Bell(523.25, 2.4));
+        WwAudio.sGong = WwAudio.Make(dir, "gong", WwAudio.Bell(130.8, 3.2));
+        WwAudio.sThunder = WwAudio.Make(dir, "thunder", WwAudio.Thunder(1.6));
+        WwAudio.sWind = WwAudio.Make(dir, "wind", WwAudio.Wind(0.7));
+        WwAudio.sChime = WwAudio.Make(dir, "chime", WwAudio.ChimeWave());
+        WwAudio.sFire = WwAudio.Make(dir, "fire", WwAudio.Fire(0.25));
+        WwAudio.music = WwAudio.Make(dir, "music", WwAudio.Music());
+        WwAudio.ok = true;
+        WwAudio.voice = WwAudio.music.PlayLooping(WwAudio.musicVol * 0.42);
+    }
+    static AudioClip Make(string dir, string name, float[] pcm) {
+        string p = Path.Combine(dir, name + ".wav");
+        File.WriteAllBytes(p, WwAudio.Wav(pcm));
+        return AudioClip.LoadWav(p);
+    }
+    public static void Apply() {
+        Sfx.sfxGain = WwAudio.sfxVol;
+        if (WwAudio.voice != null) { WwAudio.voice.SetGain(WwAudio.musicVol * 0.42); }
+    }
+    static void P(AudioClip c, double g) {
+        if (!WwAudio.ok || c == null || Sfx.Muted()) { return; }
+        c.Play(g * WwAudio.sfxVol, 0);
+    }
+    public static void Bell() { WwAudio.P(WwAudio.sBell, 0.55); }
+    public static void Gong() { WwAudio.P(WwAudio.sGong, 0.75); }
+    public static void Thunder() { WwAudio.P(WwAudio.sThunder, 0.85); }
+    public static void Wind() { WwAudio.P(WwAudio.sWind, 0.45); }
+    public static void Chime() { WwAudio.P(WwAudio.sChime, 0.55); }
+    public static void Fire() { WwAudio.P(WwAudio.sFire, 0.35); }
+
+    // ---------- 合成 ----------
+    static float[] Buf(double sec) { return new float[(int)(sec * Rate)]; }
+    // 钟磬：非谐和泛音衰减
+    static float[] Bell(double f, double sec) {
+        float[] b = WwAudio.Buf(sec);
+        double[] ps = new double[] { 1.0, 2.76, 5.4, 8.93, 0.5 };
+        double[] am = new double[] { 0.5, 0.25, 0.12, 0.06, 0.18 };
+        double[] dk = new double[] { 1.6, 2.6, 4.0, 6.0, 1.2 };
+        for (int i = 0; i < b.Length; i++) {
+            double t = (double)i / Rate;
+            double v = 0;
+            for (int k = 0; k < ps.Length; k++) { v += Math.Sin(2 * Math.PI * f * ps[k] * t) * am[k] * Math.Exp(-t * dk[k]); }
+            double att = t < 0.003 ? t / 0.003 : 1.0;
+            b[i] = (float)(v * 0.6 * att);
+        }
+        return b;
+    }
+    static float[] Thunder(double sec) {
+        float[] b = WwAudio.Buf(sec);
+        double lp = 0; double lp2 = 0;
+        for (int i = 0; i < b.Length; i++) {
+            double t = (double)i / Rate;
+            double n = WwAudio.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * 0.08; lp2 = lp2 + (lp - lp2) * 0.15;
+            double crack = t < 0.08 ? n * (1 - t / 0.08) * 0.8 : 0;
+            double env = Math.Exp(-t * 2.2) * (0.6 + 0.4 * Math.Sin(t * 23));
+            b[i] = (float)(crack + lp2 * 3.2 * env);
+        }
+        return b;
+    }
+    static float[] Wind(double sec) {
+        float[] b = WwAudio.Buf(sec);
+        double lp = 0;
+        for (int i = 0; i < b.Length; i++) {
+            double t = (double)i / Rate;
+            double n = WwAudio.rng.Unit() * 2 - 1;
+            double cut = 0.05 + 0.25 * t / sec;
+            lp = lp + (n - lp) * cut;
+            b[i] = (float)(lp * Math.Sin(Math.PI * t / sec) * 0.9);
+        }
+        return b;
+    }
+    static float[] Fire(double sec) {
+        float[] b = WwAudio.Buf(sec);
+        double lp = 0;
+        for (int i = 0; i < b.Length; i++) {
+            double t = (double)i / Rate;
+            double n = WwAudio.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * 0.3;
+            double pop = WwAudio.rng.Unit() < 0.002 ? 0.8 : 0;
+            b[i] = (float)((lp * 0.5 + pop * n) * Math.Exp(-t * 6));
+        }
+        return b;
+    }
+    static float[] ChimeWave() {
+        float[] b = WwAudio.Buf(1.6);
+        double[] fs = new double[] { 587.33, 659.25, 739.99, 880.0, 987.77, 1174.66 };
+        for (int k = 0; k < fs.Length; k++) {
+            int off = (int)(k * 0.07 * Rate);
+            for (int i = 0; i + off < b.Length; i++) {
+                double t = (double)i / Rate;
+                b[i + off] += (float)(Math.Sin(2 * Math.PI * fs[k] * t) * Math.Exp(-t * 4) * 0.18);
+            }
+        }
+        return b;
+    }
+    static float[] Pluck(double f, double sec, double amp) {
+        float[] b = WwAudio.Buf(sec);
+        int n = (int)(Rate / f);
+        if (n < 2) { n = 2; }
+        double[] ring = new double[n];
+        for (int i = 0; i < n; i++) { ring[i] = WwAudio.rng.Unit() * 2 - 1; }
+        int idx = 0; double prev = 0;
+        for (int i = 0; i < b.Length; i++) {
+            double cur = ring[idx];
+            int nx = idx + 1; if (nx >= n) { nx = 0; }
+            ring[idx] = 0.5 * (cur + ring[nx]) * 0.997;
+            idx = nx;
+            double o = cur * 0.6 + prev * 0.4; prev = cur;
+            double t = (double)i / Rate;
+            b[i] = (float)(o * amp * (t < 0.005 ? t / 0.005 : 1.0));
+        }
+        return b;
+    }
+    // 竹笛：正弦 + 二次谐波 + 颤音 + 气声
+    static float[] Flute(double f, double sec, double amp) {
+        float[] b = WwAudio.Buf(sec);
+        double ph = 0; double lp = 0;
+        for (int i = 0; i < b.Length; i++) {
+            double t = (double)i / Rate;
+            double vib = 1 + 0.006 * Math.Sin(2 * Math.PI * 5.2 * t) * Math.Min(1, t * 2);
+            ph += 2 * Math.PI * f * vib / Rate;
+            double n = WwAudio.rng.Unit() * 2 - 1; lp = lp + (n - lp) * 0.2;
+            double env = Math.Min(1, t / 0.12) * Math.Min(1, (sec - t) / 0.35);
+            b[i] = (float)((Math.Sin(ph) + 0.22 * Math.Sin(2 * ph) + 0.05 * lp) * env * amp);
+        }
+        return b;
+    }
+    static void Mix(float[] dst, float[] src, double at, double gain) {
+        int off = (int)(at * Rate);
+        for (int i = 0; i < src.Length; i++) {
+            int j = off + i;
+            if (j >= dst.Length) { j -= dst.Length; }
+            if (j < 0 || j >= dst.Length) { continue; }
+            dst[j] += (float)(src[i] * gain);
+        }
+    }
+    // 慢板：羽调式五声音阶，古琴分解和弦 + 竹笛长音，约 51 秒无缝循环
+    static float[] Music() {
+        double beat = 60.0 / 66;
+        int bars = 14;
+        float[] b = WwAudio.Buf(bars * 4 * beat);
+        double[] sc = new double[] { 110.0, 130.81, 146.83, 164.81, 196.0, 220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33 };
+        int[] root = new int[] { 0, 0, 3, 2, 0, 4, 3, 0, 5, 3, 2, 4, 3, 0 };
+        int[] fl = new int[] {
+            10, -1, 9, 8,   9, -1, -1, -1,   8, -1, 7, 8,   10, -1, -1, -1,
+            11, -1, 10, 9,  8, -1, 9, -1,    7, -1, -1, -1,  8, -1, 10, -1,
+            9, -1, -1, 8,   7, -1, 5, -1,    7, -1, 8, 9,    10, -1, -1, -1,
+            -1, -1, -1, -1 };
+        for (int bar = 0; bar < bars; bar++) {
+            double t0 = bar * 4 * beat;
+            int r = root[bar];
+            WwAudio.Mix(b, WwAudio.Pluck(sc[r] / 2, 4.5 * beat, 0.5), t0, 0.5);
+            int[] arp = new int[] { r, r + 2, r + 4, r + 2 };
+            for (int k = 0; k < 4; k++) {
+                int idx = arp[k] > 12 ? 12 : arp[k];
+                WwAudio.Mix(b, WwAudio.Pluck(sc[idx], 1.8, 0.3), t0 + k * beat, 0.42);
+            }
+            if (bar % 2 == 1) { WwAudio.Mix(b, WwAudio.Pluck(sc[r + 5 > 12 ? 12 : r + 5], 2.0, 0.28), t0 + 3.5 * beat, 0.3); }
+            for (int s = 0; s < 4; s++) {
+                int ni = bar * 4 + s;
+                if (ni >= fl.Length) { continue; }
+                int m = fl[ni];
+                if (m < 0) { continue; }
+                int len = 1;
+                while (ni + len < fl.Length && fl[ni + len] < 0 && len < 3) { len++; }
+                WwAudio.Mix(b, WwAudio.Flute(sc[m] * 2, len * beat + 0.2, 0.16), t0 + s * beat, 0.5);
+            }
+        }
+        // 简易混响：两路延迟回馈
+        int d1 = (int)(0.23 * Rate); int d2 = (int)(0.37 * Rate);
+        for (int i = 0; i < b.Length; i++) {
+            int a = i - d1; if (a < 0) { a += b.Length; }
+            int c = i - d2; if (c < 0) { c += b.Length; }
+            b[i] = (float)(b[i] + b[a] * 0.22 + b[c] * 0.14);
+        }
+        double mx = 0;
+        for (int i = 0; i < b.Length; i++) { double v = Math.Abs((double)b[i]); if (v > mx) { mx = v; } }
+        if (mx > 0.9) { for (int i = 0; i < b.Length; i++) { b[i] = (float)(b[i] * 0.9 / mx); } }
+        return b;
+    }
+    static byte[] Wav(float[] pcm) {
+        int n = pcm.Length;
+        byte[] d = new byte[44 + n * 2];
+        WwAudio.Str(d, 0, "RIFF"); WwAudio.I32(d, 4, 36 + n * 2); WwAudio.Str(d, 8, "WAVE"); WwAudio.Str(d, 12, "fmt ");
+        WwAudio.I32(d, 16, 16); WwAudio.I16(d, 20, 1); WwAudio.I16(d, 22, 1); WwAudio.I32(d, 24, Rate); WwAudio.I32(d, 28, Rate * 2);
+        WwAudio.I16(d, 32, 2); WwAudio.I16(d, 34, 16); WwAudio.Str(d, 36, "data"); WwAudio.I32(d, 40, n * 2);
+        for (int i = 0; i < n; i++) {
+            double v = pcm[i];
+            if (v > 1) { v = 1; }
+            if (v < -1) { v = -1; }
+            int s = (int)(v * 32000);
+            d[44 + i * 2] = (byte)(s & 255);
+            d[45 + i * 2] = (byte)((s >> 8) & 255);
+        }
+        return d;
+    }
+    static void Str(byte[] d, int at, string s) { for (int i = 0; i < 4; i++) { d[at + i] = (byte)s[i]; } }
+    static void I32(byte[] d, int at, int v) { d[at] = (byte)(v & 255); d[at + 1] = (byte)((v >> 8) & 255); d[at + 2] = (byte)((v >> 16) & 255); d[at + 3] = (byte)((v >> 24) & 255); }
+    static void I16(byte[] d, int at, int v) { d[at] = (byte)(v & 255); d[at + 1] = (byte)((v >> 8) & 255); }
+}

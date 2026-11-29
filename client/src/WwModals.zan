@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Kit;
+
+// 云阶问道 —— 弹窗：设置 暂停 成就 图鉴 离线 灵根 轮回确认 飞升 入门引导 结算。
+public class WwModals {
+    public static int introStep;
+
+    public static void Draw(WwApp a) {
+        int m = a.modal;
+        if (m == 1) { WwModals.Settings(a); }
+        else if (m == 2) { WwModals.Pause(a); }
+        else if (m == 3) { WwModals.Achievements(a); }
+        else if (m == 4) { WwModals.Codex(a); }
+        else if (m == 5) { WwModals.Offline(a); }
+        else if (m == 6) { WwModals.Root(a); }
+        else if (m == 7) { WwModals.RebirthConfirm(a); }
+        else if (m == 8) { WwModals.Ascend(a); }
+        else if (m == 9) { WwModals.Intro(a); }
+        else if (m == 10) { WwModals.Result(a); }
+    }
+    static void Frame(double x, double y, double w, double h, string title) {
+        Ui.Dim(0.62);
+        WwArt.Panel(x, y, w, h);
+        WwUi.TC(x + w / 2, y + 34, title, WwArt.Gold, 24, true, w - 120);
+        WwInk.Brush(x + w / 2 - 120, y + 56, x + w / 2 + 120, y + 56, 3, 0x60F2CE73);
+    }
+    static bool Close(WwApp a, double x, double y) {
+        bool hov = Ui.Hit(x - 18, y - 18, 36, 36);
+        G.Circle(x, y, 16, hov ? 0xFF3A2A2A : 0xFF1A1414);
+        G.Ring(x, y, 16, 0x80F2CE73, 1.2);
+        G.Line(x - 6, y - 6, x + 6, y + 6, WwArt.Paper, 2); G.Line(x + 6, y - 6, x - 6, y + 6, WwArt.Paper, 2);
+        if (Ui.Click(x - 18, y - 18, 36, 36)) { a.modal = 0; Sfx.Tick(); return true; }
+        return false;
+    }
+    static double Slider(double x, double y, double w, string label, double v) {
+        WwUi.TL(x, y, label, WwArt.Paper, 15, true, 128);
+        double bx = x + 140; double bw = w - 200;
+        WwArt.Bar(bx, y - 7, bw, 14, v, 0xFF3FB89A, 0xFFA8F0DC);
+        G.Circle(bx + bw * v, y, 10, 0xFFF4ECD8);
+        G.Ring(bx + bw * v, y, 10, WwArt.Jade, 2);
+        G.TextR(x + w, y, Convert.ToString((int)Math.Round(v * 100)) + "%", WwArt.Dim, 14, false);
+        if (Ui.Hit(bx - 10, y - 16, bw + 20, 32) && Ui.clicked) {
+            Ui.clicked = false;
+            double nv = (Ui.mx - bx) / bw;
+            nv = nv < 0 ? 0 : (nv > 1 ? 1 : nv);
+            return Math.Round(nv * 20) / 20.0;
+        }
+        return v;
+    }
+    static bool Toggle(double x, double y, string label, bool on) {
+        bool hov = Ui.Hit(x, y - 14, 220, 28);
+        G.RRect(x, y - 12, 44, 24, 12, on ? 0xFF3FB89A : 0xFF2A3432);
+        G.Circle(on ? x + 32 : x + 12, y, 9, 0xFFF4ECD8);
+        WwUi.TL(x + 56, y, label, hov ? WwArt.Paper : WwArt.Dim, 15, false, 170);
+        if (Ui.Click(x, y - 14, 220, 28)) { Sfx.Tick(); return !on; }
+        return on;
+    }
+
+    public static void Settings(WwApp a) {
+        double w = 1000; double h = 600; double x = 640 - w / 2; double y = 60;
+        WwModals.Frame(x, y, w, h, Tr.T("dlg.001", "设 置"));
+        double lx = x + 36; double lw = 470;
+        double mv = WwModals.Slider(lx, y + 96, lw, Tr.T("dlg.002", "音乐音量"), WwAudio.musicVol);
+        double sv = WwModals.Slider(lx, y + 136, lw, Tr.T("dlg.003", "音效音量"), WwAudio.sfxVol);
+        if (mv != WwAudio.musicVol || sv != WwAudio.sfxVol) { WwAudio.musicVol = mv; WwAudio.sfxVol = sv; WwAudio.Apply(); a.SavePrefs(); Sfx.Coin(); }
+        bool muted = Sfx.Muted();
+        bool nm = WwModals.Toggle(lx, y + 180, Tr.T("dlg.004", "静音（M 键）"), muted);
+        if (nm != muted) { Sfx.ToggleMute(); }
+        bool nd = WwModals.Toggle(lx + 240, y + 180, Tr.T("dlg.005", "显示伤害数字"), a.showDmg);
+        if (nd != a.showDmg) { a.showDmg = nd; a.SavePrefs(); }
+        bool full = KitWin.IsFull();
+        bool nf = WwModals.Toggle(lx, y + 220, Tr.T("dlg.full", "全屏（F11）"), full);
+        if (nf != full) { KitWin.Toggle(); }
+        G.Rect(lx - 6, y + 246, lw + 12, 1, 0x403C6A62);
+        WwUi.TL(lx, y + 268, Tr.T("dlg.007", "操作说明"), WwArt.Gold, 16, true, 200);
+        string[] keys = new string[] {
+            Tr.T("dlg.008", "空格 运功（天劫中化解雷印、炼丹时添柴）"), Tr.T("dlg.009", "B 突破 / 渡劫      1–8 切换页签"), Tr.T("dlg.010", "Esc 菜单 / 关闭弹窗      M 静音"),
+            Tr.T("dlg.f11", "F11 切换全屏"), Tr.T("dlg.011", "鼠标悬停任意数值与图标可查看说明") };
+        double ky = y + 292;
+        for (int i = 0; i < keys.Length; i++) { ky = Tr.TextWrap(lx, ky - 8, lw, keys[i], WwArt.Paper, 14, 20) + 4; }
+        Tr.TextWrap(lx, ky + 4, lw, Tr.T("dlg.012", "存档每 10 秒及关键事件后自动保存，异常退出不丢档。"), WwArt.Dim, 13, 18);
+        // 语言
+        double rx = x + 540; double rw = w - 576;
+        WwUi.TL(rx, y + 96, Tr.T("dlg.lang", "语言 / Language"), WwArt.Gold, 16, true, rw);
+        Tr.Picker(rx, y + 120, rw, 330);
+        bool armed = a.resetArm > 0;
+        if (WwUi.Btn(lx, y + h - 76, 240, 48, armed ? Tr.T("dlg.013", "再点一次：清空存档") : Tr.T("dlg.014", "重置存档"), armed ? 0xFFB0342A : 0xFF5A3A32, true, 16)) {
+            if (armed) {
+                a.store.SetInt("ver", 0); a.store.Save();
+                a.hasSave = false; a.screen = 0; a.modal = 0; a.resetArm = 0;
+                a.g = new WwGame(7);
+                a.Toast(Tr.T("dlg.015", "存档已清空"));
+                return;
+            }
+            a.resetArm = 4; a.Toast(Tr.T("dlg.016", "将永久清空存档（含轮回与成就）：4 秒内再点一次确认"));
+        }
+        if (WwUi.Btn(x + w - 220, y + h - 76, 180, 48, Tr.T("dlg.017", "完 成"), 0xFF2F8A74, true, 17)) { a.modal = 0; }
+        WwModals.Close(a, x + w - 26, y + 26);
+    }
+
+    // 首次启动：选择语言（已按系统语言预选）
+    public static void LangPick(WwApp a) {
+        double w = 760; double h = 440; double x = 640 - w / 2; double y = 130;
+        Ui.Dim(0.5);
+        WwArt.Panel(x, y, w, h);
+        WwUi.TC(640, y + 36, Tr.T("dlg.langtitle", "选择语言"), WwArt.Gold, 24, true, 680);
+        G.TextC(640, y + 66, "Language · Langue · Sprache · Idioma · Язык · 언어 · ภาษา", WwArt.Dim, 14, false);
+        Tr.Picker(x + 40, y + 96, w - 80, 250);
+        if (WwUi.Btn(640 - 110, y + h - 70, 220, 50, Tr.T("dlg.langok", "确 定"), 0xFF2F8A74, true, 18)) { Tr.Set(Tr.Code()); a.modal = 0; }
+    }
+
+    static void Pause(WwApp a) {
+        double w = 360; double h = 400; double x = 640 - w / 2; double y = 150;
+        WwModals.Frame(x, y, w, h, Tr.T("dlg.018", "暂 停"));
+        WwUi.TC(640, y + 86, Tr.T("dlg.019", "修行暂歇，时光凝滞"), WwArt.Dim, 14, false, 300);
+        if (WwUi.Btn(x + 60, y + 116, w - 120, 50, Tr.T("ui.045", "继续修行"), 0xFF2F8A74, true, 18)) { a.modal = 0; }
+        if (WwUi.Btn(x + 60, y + 178, w - 120, 50, Tr.T("dlg.001", "设 置"), 0xFF3E5A5E, true, 17)) { a.modal = 1; }
+        if (WwUi.Btn(x + 60, y + 240, w - 120, 50, Tr.T("dlg.020", "保存并返回标题"), 0xFF4A4F52, true, 17)) { a.Save(); a.modal = 0; a.screen = 0; a.time = 0; }
+        if (WwUi.Btn(x + 60, y + 302, w - 120, 50, Tr.T("dlg.021", "保存并退出"), 0xFF5A3A32, true, 17)) { a.Save(); a.wantQuit = true; }
+    }
+
+    static void Achievements(WwApp a) {
+        WwGame g = a.g;
+        double w = 940; double h = 640; double x = 640 - w / 2; double y = 40;
+        WwModals.Frame(x, y, w, h, WwL.Fmt(Tr.T("dlg.022", "成 就  {0} / {1}"), Convert.ToString(g.AchCount()), Convert.ToString(WwData.Ach.Length)));
+        WwUi.TC(640, y + 76, WwL.Fmt(Tr.T("dlg.023", "每个成就使灵气永久 +2%（当前 ×{0}）"), WwData.Dec(g.AchMul())), WwArt.Dim, 13, false, 860);
+        int per = 20;
+        int pages = (WwData.Ach.Length + per - 1) / per;
+        if (a.achPage >= pages) { a.achPage = 0; }
+        for (int k = 0; k < per; k++) {
+            int i = a.achPage * per + k;
+            if (i >= WwData.Ach.Length) { break; }
+            double cx = x + 30 + (k % 2) * 446; double cy = y + 94 + (k / 2) * 46;
+            bool done = g.ach[i] == 1;
+            G.RRect(cx, cy, 436, 40, 8, done ? 0xFF1E2E22 : 0xFF0F1A1A);
+            G.RStroke(cx, cy, 436, 40, 8, done ? 0x80F2CE73 : 0x303C6A62, 1);
+            G.Circle(cx + 20, cy + 20, 13, done ? 0xFF8A6A2A : 0xFF1A2424);
+            G.Ring(cx + 20, cy + 20, 13, done ? WwArt.Gold : 0xFF3F504C, 1.5);
+            G.TextC(cx + 20, cy + 20, done ? "✦" : "?", done ? 0xFFFFF4C0 : 0xFF4F5F5C, 13, true);
+            WwUi.TL(cx + 42, cy + 13, WwL.Ach(i), done ? WwArt.Gold : WwArt.Paper, 14, true, 240);
+            WwUi.TL(cx + 42, cy + 30, WwData.AchDesc(i), WwArt.Dim, 11, false, 244);
+            double cur = g.st[WwData.AchStat[i]]; double need = WwData.AchNeed[i];
+            double fr = Math.Min(1, cur / need);
+            WwArt.Bar(cx + 290, cy + 14, 130, 8, done ? 1 : fr, 0xFFB8862E, 0xFFFFE08A);
+            string pv = WwData.AchStat[i] == WwData.SMaxStage ? (done ? Tr.T("ui.101", "已达成") : WwData.RealmName((int)cur)) : WwData.N(Math.Min(cur, need)) + "/" + WwData.N(need);
+            WwUi.TR(cx + 420, cy + 31, pv, done ? 0xFF8FE0A0 : WwArt.Dim, 11, false, 126);
+        }
+        for (int p = 0; p < pages; p++) {
+            if (WwUi.Btn(640 - pages * 50 + p * 100, y + h - 46, 90, 34, WwL.Fmt(Tr.T("dlg.024", "第 {0} 页"), Convert.ToString(p + 1)), a.achPage == p ? 0xFF2F6A5E : 0xFF3E4648, true, 14)) { a.achPage = p; }
+        }
+        WwModals.Close(a, x + w - 26, y + 26);
+    }
+
+    static void Codex(WwApp a) {
+        WwGame g = a.g;
+        double w = 980; double h = 600; double x = 640 - w / 2; double y = 64;
+        WwModals.Frame(x, y, w, h, WwL.Fmt(Tr.T("dlg.025", "图 鉴  {0} / {1}"), Convert.ToString(g.CodexCount()), Convert.ToString(WwGame.CodexTotal)));
+        string[] cats = new string[] { Tr.T("dlg.026", "妖物"), Tr.T("dlg.027", "灵植丹药"), Tr.T("tab.004", "法宝"), Tr.T("dlg.028", "奇遇") };
+        for (int c = 0; c < 4; c++) {
+            double bx = x + 40 + c * 120;
+            bool on = a.codexTab == c;
+            G.RRect(bx, y + 70, 110, 32, 16, on ? 0xFF2F6A5E : 0xFF11211F);
+            if (on) { G.RStroke(bx, y + 70, 110, 32, 16, WwArt.JadeHi, 1.2); }
+            WwUi.TC(bx + 55, y + 86, cats[c], on ? 0xFFFFF4DC : WwArt.Dim, 14, true, 104);
+            if (Ui.Click(bx, y + 70, 110, 32)) { a.codexTab = c; Sfx.Tick(); }
+        }
+        WwUi.TR(x + w - 40, y + 86, Tr.T("dlg.029", "收录达 50% / 100% 可得成就"), WwArt.Dim, 12, false, 400);
+        double gy = y + 118;
+        if (a.codexTab == 0) {
+            for (int z = 0; z < 10; z++) {
+                double ry = gy + z * 46;
+                WwUi.TL(x + 40, ry + 18, WwL.Zone(z), WwData.ZoneColor[z], 13, true, 100);
+                for (int k = 0; k < 5; k++) {
+                    int f = z * 5 + k;
+                    double cx = x + 150 + k * 162;
+                    bool seen = g.foeSeen[f] == 1;
+                    G.RRect(cx, ry, 154, 38, 8, seen ? 0xFF15282A : 0xFF0C1414);
+                    G.RStroke(cx, ry, 154, 38, 8, seen ? G.A(WwData.ZoneColor[z], 0.5) : 0x203C6A62, 1);
+                    G.Circle(cx + 18, ry + 19, 11, seen ? G.Lerp(WwData.ZoneColor[z], 0xFF000000, 0.4) : 0xFF141C1C);
+                    string[] sg = new string[] { Tr.T("dlg.030", "怪"), Tr.T("dlg.031", "兽"), Tr.T("dlg.032", "傀"), Tr.T("dlg.033", "魂"), Tr.T("dlg.034", "禽"), Tr.T("dlg.035", "修"), Tr.T("dlg.036", "蛟") };
+                    G.TextC(cx + 18, ry + 19, seen ? sg[WwData.FoeShape[f]] : "?", seen ? 0xFFFFF4E0 : 0xFF3F504C, 12, true);
+                    WwUi.TL(cx + 36, ry + 19, seen ? WwL.Foe(f) : "???", seen ? (k >= 3 ? 0xFFFFB27A : WwArt.Paper) : 0xFF3F504C, 13, k >= 3, 112);
+                }
+            }
+        } else if (a.codexTab == 1) {
+            for (int h0 = 0; h0 < 6; h0++) {
+                double cx = x + 40 + (h0 % 3) * 300; double cy = gy + (h0 / 3) * 70;
+                bool seen = g.herbSeen[h0] == 1;
+                G.RRect(cx, cy, 290, 60, 10, seen ? 0xFF15282A : 0xFF0C1414);
+                if (seen) { WwArt.HerbIcon(Math.Min(2, h0), cx + 30, cy + 34, 1.0); }
+                WwUi.TL(cx + 60, cy + 22, seen ? WwL.Herb(h0) : "???", seen ? WwData.HerbColor[h0] : 0xFF3F504C, 15, true, 220);
+                WwUi.TL(cx + 60, cy + 42, seen ? WwL.Fmt(Tr.T("dlg.037", "灵植 · {0}"), (h0 < 2 ? Tr.T("dlg.038", "山野常见") : (h0 < 4 ? Tr.T("dlg.039", "需深入险地") : Tr.T("dlg.040", "稀世灵药")))) : Tr.T("dlg.041", "尚未得见"), WwArt.Dim, 12, false, 220);
+            }
+            for (int p = 0; p < 8; p++) {
+                double cx = x + 40 + (p % 4) * 228; double cy = gy + 160 + (p / 4) * 120;
+                bool seen = g.pillSeen[p] == 1;
+                G.RRect(cx, cy, 218, 110, 10, seen ? 0xFF15282A : 0xFF0C1414);
+                if (seen) { WwArt.PillIcon(p, cx + 30, cy + 34, 1.4, a.time); }
+                WwUi.TL(cx + 60, cy + 26, seen ? WwL.Pill(p) : "???", seen ? WwData.PillColor[p] : 0xFF3F504C, 15, true, 150);
+                if (seen) { WwArt.Wrap(cx + 14, cy + 58, 196, WwL.PillDesc(p), WwArt.Dim, 12, 17); }
+            }
+        } else if (a.codexTab == 2) {
+            for (int t = 0; t < 8; t++) {
+                double ry = gy + t * 56;
+                WwUi.TL(x + 40, ry + 24, WwL.Fmt(Tr.T("tab.102", "{0}阶"), WwL.Tier(t)), WwData.TierColor[t], 15, true, 94);
+                for (int s = 0; s < 4; s++) {
+                    double cx = x + 140 + s * 200;
+                    bool seen = g.itemSeen[t * 4 + s] == 1;
+                    G.RRect(cx, ry, 190, 48, 8, seen ? 0xFF15282A : 0xFF0C1414);
+                    if (seen) { WwInk.Item(s, t, 1, cx + 26, ry + 24, 0.8, a.time); }
+                    WwUi.TL(cx + 52, ry + 24, seen ? Tr.F("item.name", "{0}{1}", WwL.Tier(t), WwL.Slot(s)) : "???", seen ? WwData.TierColor[t] : 0xFF3F504C, 14, true, 136);
+                }
+            }
+        } else {
+            for (int e = 0; e < 20; e++) {
+                double cx = x + 40 + (e % 4) * 228; double cy = gy + (e / 4) * 90;
+                bool seen = g.evSeen[e] == 1;
+                bool hov = Ui.Hit(cx, cy, 218, 82);
+                G.RRect(cx, cy, 218, 82, 10, seen ? (hov ? 0xFF1E3634 : 0xFF15282A) : 0xFF0C1414);
+                WwUi.TL(cx + 14, cy + 20, seen ? WwL.Ev(e) : "???", seen ? 0xFFE8D8B0 : 0xFF3F504C, 15, true, 196);
+                if (seen) { WwArt.Wrap(cx + 14, cy + 40, 196, WwL.EvText(e), WwArt.Dim, 11, 15); }
+            }
+        }
+        WwModals.Close(a, x + w - 26, y + 26);
+    }
+
+    static void Offline(WwApp a) {
+        double w = 580; double h = 300; double x = 640 - w / 2; double y = 190;
+        WwModals.Frame(x, y, w, h, Tr.T("dlg.042", "闭关归来"));
+        WwUi.TC(640, y + 86, WwL.Fmt(Tr.T("dlg.043", "你闭关了 {0}{1}"), WwData.Dur(a.offlineSec), (a.offlineSec >= a.g.OfflineCapH() * 3600 ? WwL.Fmt(Tr.T("dlg.044", "（收益上限 {0} 小时）"), WwData.Dec(a.g.OfflineCapH())) : "")), WwArt.Paper, 16, false, 520);
+        WwArt.Wrap(x + 40, y + 120, w - 80, a.offlineText == null ? "" : a.offlineText, WwArt.JadeHi, 16, 26);
+        WwUi.TC(640, y + h - 96, Tr.T("dlg.045", "提升护山大阵或天赋「闭关」可延长离线上限"), WwArt.Dim, 12, false, 520);
+        if (WwUi.Btn(640 - 100, y + h - 74, 200, 52, Tr.T("dlg.046", "出 关"), 0xFF2F8A74, true, 20)) {
+            a.modal = 0; a.offlineText = null;
+            a.Motes(640, 330, 30, 400, WwArt.JadeHi); Sfx.Coin();
+        }
+    }
+
+    static void Root(WwApp a) {
+        WwGame g = a.g;
+        Ui.Dim(0.7);
+        WwUi.TC(640, 110, g.rebirths > 0 ? Tr.T("dlg.047", "转世为人 · 择一灵根") : Tr.T("dlg.048", "测灵石前 · 择一灵根"), WwArt.Gold, 30, true, 1100);
+        WwUi.TC(640, 148, Tr.T("dlg.049", "灵根决定这一世的修行偏向，轮回后可重新选择"), WwArt.Dim, 15, false, 1100);
+        if (g.rootOffer == null) { g.OfferRoots(); }
+        for (int i = 0; i < 3; i++) {
+            int r = g.rootOffer[i]; int gr = g.rootOfferGrade[i];
+            double x = 240 + i * 280; double y = 190; double w = 240; double h = 340;
+            bool hov = Ui.Hit(x, y, w, h);
+            double lift = hov ? 6 : 0;
+            WwArt.Panel(x, y - lift, w, h);
+            if (hov) { G.RStroke(x - 2, y - lift - 2, w + 4, h + 4, 15, WwData.RootColor[r], 2); }
+            WwInk.RootBadge(r, gr, x + w / 2, y + 90 - lift, 40, a.time + i);
+            WwUi.TC(x + w / 2, y + 168 - lift, Tr.F("root.full", "{0}{1}", WwL.RootGrade(gr), WwL.Root(r)), WwData.RootColor[r], 24, true, w - 20);
+            WwUi.TC(x + w / 2, y + 196 - lift, gr == 2 ? Tr.T("dlg.050", "天品 · 万中无一") : (gr == 1 ? Tr.T("dlg.051", "真品 · 资质上佳") : Tr.T("dlg.052", "杂品 · 勤能补拙")), WwArt.Dim, 13, false, w - 20);
+            string d = WwL.RootDesc(r).Replace("{0}", WwData.Pct(WwData.RootPct(gr))).Replace("{1}", WwData.Pct(WwData.RootPct(gr) * 0.5));
+            WwArt.Wrap(x + 22, y + 224 - lift, w - 44, d, WwArt.Paper, 14, 21);
+            if (WwUi.Btn(x + 40, y + h - 62, w - 80, 44, Tr.T("dlg.053", "择此灵根"), 0xFF2F8A74, true, 16)) { g.ChooseRoot(i); a.modal = 0; WwAudio.Bell(); a.fx.Burst(x + w / 2, y + 90, 40, WwData.RootColor[r], 360, 4); }
+        }
+    }
+
+    static void RebirthConfirm(WwApp a) {
+        WwGame g = a.g;
+        double w = 560; double h = 340; double x = 640 - w / 2; double y = 170;
+        WwModals.Frame(x, y, w, h, Tr.T("dlg.054", "轮回转世？"));
+        WwUi.TC(640, y + 96, WwL.Fmt(Tr.T("dlg.055", "可得道心 +{0}"), Convert.ToString(g.RebirthGain())), 0xFFE2B8FF, 26, true, 500);
+        WwArt.Wrap(x + 40, y + 130, w - 80, Tr.T("dlg.056", "清零：境界、灵气、灵石、洞府、功法、丹药药材、法宝（天赋「传承」可保留）。"), 0xFFFF9C8C, 14, 21);
+        WwArt.Wrap(x + 40, y + 176, w - 80, Tr.T("dlg.057", "保留：道心与天赋、成就、图鉴、宗门弟子与声望、已开地域、秘境纪录、丹方。"), 0xFF8FE0A0, 14, 21);
+        if (WwUi.Btn(x + 60, y + h - 76, 200, 52, Tr.T("dlg.058", "确定轮回"), 0xFF7A4AA8, true, 18)) { a.modal = 0; g.Rebirth(); }
+        if (WwUi.Btn(x + w - 260, y + h - 76, 200, 52, Tr.T("dlg.059", "再修一程"), 0xFF3E4648, true, 18)) { a.modal = 0; }
+    }
+
+    static void Ascend(WwApp a) {
+        WwGame g = a.g;
+        G.Rect(-G.ox, -G.oy, G.stageW, G.stageH, 0xF4100C04);
+        G.Glow(640, 260, 520, 0xFFFFE8A0, 120);
+        for (int i = 0; i < 16; i++) {
+            double an = i * Math.PI / 8 + a.time * 0.1;
+            G.Line(640, 260, 640 + Math.Cos(an) * 700, 260 + Math.Sin(an) * 700, G.A(0xFFFFE8A0, 0.08), 18);
+        }
+        WwUi.TC(640, 200, Tr.T("dlg.060", "白 日 飞 升"), 0xFFFFF4D0, 64, true, 1000);
+        WwUi.TC(640, 270, Tr.T("dlg.061", "九天劫云散尽，你踏上最后一级云阶。"), WwArt.Paper, 18, false, 1100);
+        WwUi.TC(640, 320, WwL.Fmt(Tr.T("dlg.062", "游历 {0} · 轮回 {1} 次 · 成就 {2} · 图鉴 {3}/{4}"), WwData.Dur(g.playTime), Convert.ToString(g.rebirths), Convert.ToString(g.AchCount()), Convert.ToString(g.CodexCount()), Convert.ToString(WwGame.CodexTotal)), WwArt.Gold, 16, false, 1100);
+        WwUi.TC(640, 360, Tr.T("dlg.063", "此世轮回所得道心翻倍。新的一轮，将从更高处开始。"), WwArt.Dim, 15, false, 1100);
+        WwUi.SealStamp(860, 190, 80, 1.0, -12, Tr.T("dlg.064", "飞升"));
+        if (WwUi.Btn(560, 420, 160, 54, Tr.T("dlg.065", "继 续"), 0xFF8A6A2A, true, 19)) { a.modal = 0; a.tab = 7; }
+    }
+
+    static void Intro(WwApp a) {
+        int s = WwModals.introStep;
+        Ui.Dim(0.55);
+        double hx = 0; double hy = 0; double hw = 0; double hh = 0;
+        string title; string body;
+        if (s == 0) { title = Tr.T("dlg.066", "吐纳运功"); body = Tr.T("dlg.067", "点击「运功」或按空格，积蓄灵气。灵气也会随时间自动增长——即使关掉游戏，闭关也有收益。"); hx = 32; hy = 524; hw = 134; hh = 56; }
+        else if (s == 1) { title = Tr.T("dlg.068", "突破境界"); body = Tr.T("dlg.069", "灵气盈满后点「突破」晋升。每四个小境界是一道大关：先过心魔关，结丹起还要亲渡天劫。"); hx = 180; hy = 524; hw = 134; hh = 56; }
+        else if (s == 2) { title = Tr.T("dlg.070", "八方修行"); body = Tr.T("dlg.071", "中栏页签随修为逐步开放：历练斩妖、功法、法宝、丹房、洞府、宗门、秘境与轮回。"); hx = 370; hy = 86; hw = 628; hh = 40; }
+        else { title = Tr.T("dlg.072", "跟随指引"); body = Tr.T("dlg.073", "右侧「修行指引」会一步步告诉你下一件事，金框箭头指向要点的位置。完成每日功课还有额外奖励。"); hx = 1028; hy = 82; hw = 230; hh = 150; }
+        G.RStroke(hx - 6, hy - 6, hw + 12, hh + 12, 12, G.A(WwArt.Gold, 0.6 + 0.4 * Math.Sin(a.time * 5)), 3);
+        double px = s == 3 ? 560 : (s == 2 ? 470 : 380); double py = s == 2 ? 200 : 320;
+        WwInk.Scroll(px, py, 420, 200);
+        WwUi.TC(px + 210, py + 40, Convert.ToString(s + 1) + " / 4 · " + title, 0xFF5A2A1A, 20, true, 380);
+        WwArt.Wrap(px + 36, py + 66, 348, body, 0xFF2A1E14, 15, 22);
+        if (WwUi.Btn(px + 250, py + 140, 140, 42, s < 3 ? Tr.T("dlg.074", "下一步") : Tr.T("dlg.075", "开始修行"), 0xFF7A4A2A, true, 16)) {
+            WwModals.introStep += 1;
+            if (WwModals.introStep >= 4) { a.modal = a.g.needRoot ? 6 : 0; WwModals.introStep = 0; }
+        }
+        if (s < 3 && WwUi.Btn(px + 30, py + 140, 100, 42, Tr.T("dlg.076", "跳过"), 0xFF5A5048, true, 14)) { a.modal = a.g.needRoot ? 6 : 0; WwModals.introStep = 0; }
+    }
+
+    static void Result(WwApp a) {
+        WwGame g = a.g;
+        double w = 600; double h = 260; double x = 640 - w / 2; double y = 210;
+        WwModals.Frame(x, y, w, h, Tr.T("dlg.077", "此行所得"));
+        WwArt.Wrap(x + 40, y + 86, w - 80, g.expResult == null ? "" : g.expResult, WwArt.Paper, 16, 26);
+        if (WwUi.Btn(640 - 90, y + h - 72, 180, 50, Tr.T("dlg.078", "收 下"), 0xFF2F8A74, true, 18)) { a.modal = 0; g.expResult = null; Sfx.Coin(); }
+    }
+}

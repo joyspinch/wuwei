@@ -1,0 +1,668 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Game.Foundation.Gui;
+using Kit;
+
+// 云阶问道 —— 应用外壳：标题 → 修行主界面（修士 / 八页签 / 指引·功课·见闻）+ 各类弹窗、反馈与巡演截图。
+public class WwApp : IGuiHostLoop {
+    public const string AppId = "zan-wuwei";
+    public const string Version = "v3.0";
+    public int screen;                 // 0 标题 1 主界面
+    public double time;
+    public WwGame g;
+    public Kit.Fx fx;
+    public Store store; public Store prefs;
+    public double mx; public double my;
+    bool clicked;
+    public int tab; public double tabT;
+    public int modal;                  // 0 无 1 设置 2 暂停 3 成就 4 图鉴 5 离线 6 灵根 7 轮回确认 8 飞升 9 入门 10 结算
+    public bool hasSave; public bool wantQuit;
+    public string offlineText; public double offlineSec;
+    public string toast; public double toastT;
+    public string bigText; public string bigSub; public double bigT; public string bigSeal;
+    public double clickPulse; public double qiShown; public double stoneShown;
+    public double saveT; public double questFlash; public int newAch;
+    public double resetArm; public double newArm;
+    public int achPage; public int codexTab;
+    public bool showDmg;
+    public string tour; int tourStep; double tourWait;
+    // 页签内选择状态
+    public int selTech; public int selTalent; public int selEq; public int selBag; public int forgeSlot; public int forgeTier;
+    public int selRecipe; public int selMission; public List<int> team; public int fightMode; public int selZone;
+    public WwTrib trib; public WwAlch alch;
+    public double[] markX; public double[] markY; public double[] markW; public double[] markH; public bool[] marked;
+
+    // 布局
+    public const double LX = 16; public const double LY = 76; public const double LW = 330; public const double LH = 628;
+    public const double CX = 358; public const double CY = 76; public const double CW = 652; public const double CH = 628;
+    public const double RX = 1022; public const double RY = 76; public const double RW = 242; public const double RH = 628;
+    public const double FigX = 181; public const double FigY = 292;
+
+    public void Start(GuiHost h) {
+        if (Environment.GetEnvironmentVariable("KIT_GPU") != "1") { Canvas.SetBackend(0); }
+        if (Environment.GetEnvironmentVariable("WW_SIM") == "1") { WwSim.Run(); h.RequestStop(); return; }
+        this.Init(h);
+    }
+    public void Init(GuiHost h) {
+        LangData.Register();
+        Tr.Init(AppId);
+        KitWin.Init(h, AppId);
+        if (Environment.GetEnvironmentVariable("KIT_GPU") != "1") { Canvas.SetBackend(0); }
+        Sfx.Init(AppId);
+        this.fx = new Kit.Fx();
+        this.tour = Environment.GetEnvironmentVariable("WW_TOUR");
+        bool touring = this.tour != null && this.tour != "";
+        this.store = new Store(touring ? AppId + "-tour" : AppId, "save");
+        this.prefs = new Store(touring ? AppId + "-tour" : AppId, "prefs");
+        WwAudio.musicVol = this.prefs.GetInt("music", 70) / 100.0;
+        WwAudio.sfxVol = this.prefs.GetInt("sfx", 80) / 100.0;
+        this.showDmg = this.prefs.GetInt("dmg", 1) == 1;
+        WwAudio.Init();
+        WwAudio.Apply();
+        this.g = new WwGame(this.Seed());
+        this.hasSave = this.store.GetInt("ver", 0) == WwSave.Ver;
+        this.team = new List<int>();
+        this.trib = new WwTrib(); this.alch = new WwAlch();
+        this.markX = new double[32]; this.markY = new double[32]; this.markW = new double[32]; this.markH = new double[32]; this.marked = new bool[32];
+        this.selTech = 0; this.selTalent = 0; this.selEq = 0; this.selBag = -1; this.selRecipe = 0; this.selMission = -1;
+        if (Tr.NeedsPick()) { this.modal = 11; }
+    }
+    int Seed() { return (int)(DateTime.GetCurrentUnixMilliseconds() % 1000000L) + 17; }
+
+    public void Begin(bool fresh) {
+        this.g = new WwGame(this.Seed());
+        this.offlineText = null;
+        this.modal = 0;
+        if (!fresh) {
+            double off = WwSave.Load(this.g, this.store);
+            this.g.RollDay();
+            if (off >= 60) {
+                this.offlineText = this.g.Offline(off);
+                this.offlineSec = off;
+                this.g.Log(WwL.Fmt(Tr.T("ui.001", "闭关 {0} 归来：{1}"), WwData.Dur(off), this.offlineText), WwArt.JadeHi);
+                this.modal = 5;
+            }
+        } else {
+            this.g.RollDay();
+            this.g.Log(Tr.T("ui.002", "你在云阶山下结庐，开始吐纳修行。"), WwArt.Paper);
+            this.g.Log(Tr.T("ui.003", "提示：点击「运功」或按空格键积蓄灵气。"), WwArt.Dim);
+            this.g.OfferRoots();
+            this.modal = 9;
+        }
+        this.g.events.Clear();
+        this.qiShown = this.g.qi; this.stoneShown = this.g.stones;
+        this.screen = 1; this.tab = 0; this.tabT = 1;
+        this.Save();
+    }
+    public void Save() { if (this.screen == 1) { WwSave.Save(this.g, this.store); this.hasSave = true; } }
+    public void SavePrefs() {
+        this.prefs.SetInt("music", (int)Math.Round(WwAudio.musicVol * 100));
+        this.prefs.SetInt("sfx", (int)Math.Round(WwAudio.sfxVol * 100));
+        this.prefs.SetInt("dmg", this.showDmg ? 1 : 0);
+        this.prefs.Save();
+    }
+
+    // ================= 输入 =================
+    public void Event(GuiHost h, int kind, int code) {
+        if (KitWin.Key(kind, code)) { return; }
+        if (kind == 2 && code == 0) { this.clicked = true; }
+        if (kind != 4) { return; }
+        if (code == 77) { Sfx.ToggleMute(); return; }
+        if (code == 27) {
+            if (this.screen == 0) { if (this.modal == 1) { this.modal = 0; } else if (this.modal == 11) { this.modal = 0; Tr.Set(Tr.Code()); } else { h.RequestStop(); } return; }
+            if (this.g.tribActive || this.alch.active) { return; }
+            if (this.modal == 0) { this.modal = 2; Sfx.Tick(); }
+            else if (this.modal != 5 && this.modal != 6 && this.modal != 8) { this.modal = 0; Sfx.Tick(); }
+            return;
+        }
+        if (this.screen != 1) { return; }
+        if (this.g.tribActive) { if (code == 32) { this.trib.Key(this); } return; }
+        if (this.alch.active) { if (code == 32) { this.alch.Stoke(this); } return; }
+        if (this.modal != 0) { return; }
+        if (code == 32) { this.DoClick(); }
+        else if (code == 66) { this.DoBreak(); }
+        else if (code >= 49 && code <= 56) { this.SetTab(code - 49); }
+    }
+    public void SetTab(int t) {
+        if (!WwTabs.TabOpen(this, t)) { this.Toast(WwTabs.TabLockText(t)); return; }
+        if (t != this.tab) { this.tab = t; this.tabT = 0; Sfx.Tick(); }
+    }
+    public void FixedUpdate(GuiHost h, int dt) { }
+
+    public void Update(GuiHost h, int dms) {
+        if (this.wantQuit) { h.RequestStop(); return; }
+        KitWin.Update();
+        double dt = Math.Min(0.05, Math.Max(0.001, dms / 1000.0));
+        this.mx = G.MouseX(h.MouseX()); this.my = G.MouseY(h.MouseY());
+        this.Advance(dt);
+        if (this.tour != null && this.tour != "") { this.Tour(h, dt); }
+    }
+    public void Advance(double dt) {
+        this.time += dt;
+        this.fx.Update(dt);
+        this.toastT -= dt; this.bigT += dt; this.tabT += dt;
+        this.clickPulse = Math.Max(0, this.clickPulse - dt * 2.5);
+        this.questFlash = Math.Max(0, this.questFlash - dt);
+        this.resetArm = Math.Max(0, this.resetArm - dt);
+        this.newArm = Math.Max(0, this.newArm - dt);
+        if (this.screen != 1) { return; }
+        bool paused = this.modal == 2 || this.modal == 5 || this.modal == 9 || this.modal == 6;
+        if (!paused) {
+            if (this.g.tribActive) { this.trib.Update(this, dt); }
+            else { this.g.Tick(dt); }
+            this.alch.Update(this, dt);
+        }
+        if (this.g.needRoot && this.modal == 0) { this.modal = 6; }
+        this.qiShown = Ease.Approach(this.qiShown, this.g.qi, 12, dt);
+        this.stoneShown = Ease.Approach(this.stoneShown, this.g.stones, 8, dt);
+        if (Math.Abs(this.stoneShown - this.g.stones) < 1) { this.stoneShown = this.g.stones; }
+        this.Drain();
+        this.saveT += dt;
+        if (this.saveT > 10) { this.saveT = 0; this.Save(); }
+    }
+
+    // ================= 反馈 =================
+    // 庆祝灵光：圆形金/玉色光点缓缓上升（替代 kit 的彩色纸屑，寿命短、范围有限）
+    public void Motes(double x, double y, int n, double spread, int col) {
+        for (int i = 0; i < n; i++) {
+            Particle p = new Particle();
+            p.x = x + (this.fx.rng.Unit() - 0.5) * spread;
+            p.y = y + (this.fx.rng.Unit() - 0.5) * 60;
+            p.vx = (this.fx.rng.Unit() - 0.5) * 60;
+            p.vy = -(60 + this.fx.rng.Unit() * 140);
+            p.maxLife = 0.7 + this.fx.rng.Unit() * 0.6;
+            p.life = p.maxLife;
+            p.size = 2 + this.fx.rng.Unit() * 2.5;
+            p.color = this.fx.rng.Range(3) == 0 ? 0xFFFFF4D6 : col;
+            p.gravity = -40;
+            p.shape = 0;
+            this.fx.parts.Add(p);
+        }
+    }
+    public void Toast(string s) { this.toast = s; this.toastT = 2.6; }
+    public void Big(string t, string sub, string seal) { this.bigText = t; this.bigSub = sub; this.bigT = 0; this.bigSeal = seal; }
+    public bool BattleVisible() {
+        WwBattle b = this.g.battle;
+        if (this.modal != 0) { return false; }
+        if (b.ctx == 2) { return this.tab == 1; }
+        return this.tab == 0 && (b.ctx == 0 || this.g.expPhase == 1);
+    }
+    void Drain() {
+        WwGame g = this.g;
+        bool bv = this.BattleVisible();
+        double fx0 = WwTabs.FoeX; double fy0 = WwTabs.FigY; double px0 = WwTabs.HeroX;
+        for (int i = 0; i < g.events.Count; i++) {
+            WwEvent e = g.events[i];
+            int k = e.kind;
+            if (k == WwGame.EClick) {
+                this.fx.Text(FigX + (this.fx.rng.Unit() - 0.5) * 120, FigY - 100, "+" + WwData.N(e.v), WwArt.JadeHi, 22);
+                this.fx.Burst(FigX, FigY + 10, 8, WwArt.TierColor(g.stage / 4), 180, 3);
+                this.clickPulse = 1;
+                Sfx.Tick();
+            } else if (k == WwGame.EBreak) {
+                bool gate = e.v > 0;
+                this.Big(WwL.Fmt(Tr.T("ui.004", "晋入 {0}"), e.s), gate ? Tr.T("ui.005", "大境界突破 · 气血战力大增 · 功法点 +3") : Tr.T("ui.006", "修为精进 · 功法点 +1"), gate ? Tr.T("ui.007", "破境") : null);
+                this.fx.Flash(WwArt.TierColor(g.stage / 4), gate ? 1.0 : 0.45);
+                this.Motes(FigX, FigY, gate ? 50 : 18, 260, WwArt.Gold);
+                this.fx.Burst(FigX, FigY - 20, 40, WwArt.Gold, 380, 4);
+                if (gate) { this.fx.Shake(10); Sfx.Win(); WwAudio.Gong(); } else { Sfx.Total(); WwAudio.Bell(); }
+                this.Save();
+            } else if (k == WwGame.EBreakFail) {
+                this.Toast(e.s == "trib" ? Tr.T("ui.008", "道基崩碎！修「灵台清明」「护身罡气」或服固元丹再渡") : Tr.T("ui.009", "心魔反噬！服破境丹、修凝神诀可提高成功率"));
+                this.fx.Flash(0xFFFF3030, 0.8); this.fx.Shake(12); Sfx.Lose();
+            } else if (k == WwGame.ETrib) {
+                this.trib.Begin(this, e.v > 0);
+                WwAudio.Thunder();
+            } else if (k == WwGame.EHit) {
+                if (bv && this.showDmg) {
+                    bool crit = e.s != null;
+                    this.fx.Text(fx0 + (this.fx.rng.Unit() - 0.5) * 60, fy0 - 70, (crit ? Tr.T("ui.010", "暴击 ") : "") + WwData.N(e.v), crit ? 0xFFFFD36A : 0xFFFFF4D6, crit ? 30 : 21);
+                    this.fx.Burst(fx0 - 20, fy0, crit ? 14 : 6, crit ? WwArt.Gold : 0xFFDDF4EE, 220, 3);
+                    if (crit) { this.fx.Shake(4); Sfx.Mult(); } else { Sfx.Deal(); }
+                }
+            } else if (k == WwGame.ESword) {
+                if (bv) { this.fx.Text(fx0, fy0 - 110, WwL.Fmt(Tr.T("ui.011", "剑气 {0}"), WwData.N(e.v)), 0xFF9FE8FF, 24); this.fx.Burst(fx0, fy0 - 10, 20, 0xFF9FE8FF, 300, 3); WwAudio.Wind(); }
+            } else if (k == WwGame.EFoeHit) {
+                if (bv && this.showDmg) {
+                    bool heavy = e.s != null;
+                    this.fx.Text(px0 + (this.fx.rng.Unit() - 0.5) * 40, fy0 - 80, (heavy ? Tr.T("ui.012", "重击 -") : "-") + WwData.N(e.v), WwArt.Red, heavy ? 28 : 19);
+                    this.fx.Shake(heavy ? 9 : 2.5);
+                    if (heavy) { Sfx.Bomb(); }
+                }
+            } else if (k == WwGame.EHeal) {
+                if (bv) { this.fx.Text(px0, fy0 - 110, e.s + " +" + WwData.N(e.v), 0xFF8FE0A0, 20); this.fx.Burst(px0, fy0, 16, 0xFF8FE0A0, 200, 3); }
+                Sfx.Mult();
+            } else if (k == WwGame.EWin) {
+                if (bv) { this.fx.Text(fx0, fy0 - 130, WwL.Fmt(Tr.T("ui.013", "灵石 +{0}"), WwData.N(e.v)), WwArt.Gold, 20); this.fx.Burst(fx0, fy0 + 20, 18, WwArt.Gold, 260, 3); Sfx.Coin(); }
+                else if (e.s == "chest") { Sfx.Coin(); WwAudio.Chime(); }
+            } else if (k == WwGame.EBossWin) {
+                this.Big(WwL.Fmt(Tr.T("ui.014", "斩 {0}"), e.s), WwL.Fmt(Tr.T("ui.015", "灵石 +{0} · 地域平定"), WwData.N(e.v)), Tr.T("ui.016", "斩妖"));
+                this.Motes(684, 330, 50, 520, WwArt.Gold); this.fx.Shake(12); Sfx.Win(); WwAudio.Gong();
+                this.Save();
+            } else if (k == WwGame.ELose) {
+                this.Toast(WwL.Fmt(Tr.T("ui.017", "战败：{0}。提升境界、功法或法宝后再战"), e.s));
+                if (bv) { this.fx.Flash(0xFFFF3030, 0.5); }
+                Sfx.Lose();
+            } else if (k == WwGame.EQuest) {
+                this.Toast(WwL.Fmt(Tr.T("ui.018", "指引完成「{0}」{1}"), e.s, (e.v > 0 ? WwL.Fmt(Tr.T("ui.019", "  灵石 +{0}"), WwData.N(e.v)) : "")));
+                this.fx.Burst(RX + RW / 2, RY + 90, 30, WwArt.Gold, 300, 3.5);
+                this.questFlash = 1.2;
+                Sfx.Total();
+            } else if (k == WwGame.ECraft) {
+                int q = Convert.ToInt32(e.s);
+                int p = (int)e.v;
+                if (q > 0) {
+                    this.fx.Burst(WwTabs.FurnX, WwTabs.FurnY - 20, 26 + q * 8, WwData.PillColor[p], 320, 4);
+                    this.fx.Text(WwTabs.FurnX, WwTabs.FurnY - 110, WwL.Pill(p) + " ×" + Convert.ToString(q), WwData.PillColor[p], 26);
+                    if (q >= 3) { WwAudio.Chime(); } else { Sfx.Win(); }
+                } else { this.fx.Burst(WwTabs.FurnX, WwTabs.FurnY - 20, 30, 0xFF3A3A3A, 200, 5); Sfx.Lose(); }
+            } else if (k == WwGame.EUpgrade) {
+                Sfx.Coin();
+                this.fx.Burst(this.mx, this.my, 18, WwArt.JadeHi, 220, 3);
+            } else if (k == WwGame.ETech) {
+                WwAudio.Bell();
+                this.fx.Burst(this.mx, this.my, 22, e.v >= 100 ? 0xFFE2B8FF : 0xFF9FE8FF, 240, 3);
+            } else if (k == WwGame.EToast) {
+                this.Toast(e.s);
+            } else if (k == WwGame.ERebirth) {
+                this.Big(Tr.T("ui.020", "轮回转世"), WwL.Fmt(Tr.T("ui.021", "道心 +{0} · 在「轮回」页签参悟道心天赋"), Convert.ToString((int)e.v)), Tr.T("ui.022", "轮回"));
+                this.fx.Flash(0xFFE2B8FF, 1.2); this.Motes(640, 340, 60, 700, 0xFFE2B8FF); Sfx.Win(); WwAudio.Gong();
+                this.tab = 7; this.tabT = 0;
+                this.Save();
+            } else if (k == WwGame.EAscend) {
+                this.modal = 8;
+                this.fx.Flash(0xFFFFF4C0, 1.5); this.Motes(640, 300, 70, 700, 0xFFFFE8A0); Sfx.Win(); WwAudio.Chime();
+                this.Save();
+            } else if (k == WwGame.EPill) {
+                this.fx.Burst(FigX, FigY, 20, WwData.PillColor[(int)e.v], 240, 3.5);
+                Sfx.Mult();
+            } else if (k == WwGame.EHerb) {
+                if (this.tab == 4 && !this.alch.active) { this.fx.Text(WwTabs.HerbChipX((int)e.v) + 30, WwTabs.HerbY - 6, "+", WwData.HerbColor[(int)e.v], 18); }
+            } else if (k == WwGame.EAch) {
+                this.newAch += 1;
+                this.Toast(WwL.Fmt(Tr.T("ui.023", "成就达成「{0}」· 灵气永久 +2%"), e.s));
+                this.fx.Burst(922, 32, 30, WwArt.Gold, 260, 3);
+                WwAudio.Chime();
+            } else if (k == WwGame.EItem) {
+                this.fx.Text(684, 200, WwL.Fmt(Tr.T("ui.024", "获得 {0}"), e.s), WwData.QualityColor[(int)e.v], 22);
+                if (e.v >= 2) { WwAudio.Chime(); } else { Sfx.Coin(); }
+            } else if (k == WwGame.ERefine) {
+                if (e.v > 0) { this.fx.Burst(this.mx, this.my, 26, WwArt.Gold, 280, 3.5); Sfx.Stamp(); WwAudio.Bell(); }
+                else { this.fx.Burst(this.mx, this.my, 14, 0xFF6A6A6A, 160, 3); Sfx.Lose(); this.Toast(Tr.T("ui.025", "淬炼失败（材料已耗，等级不降）")); }
+            } else if (k == WwGame.EMission) {
+                this.Toast(e.v > 0 ? Tr.T("ui.026", "宗门任务完成，奖励已入库") : Tr.T("ui.027", "宗门任务失利，弟子负伤休养"));
+                if (e.v > 0) { Sfx.Coin(); } else { Sfx.Lose(); }
+            } else if (k == WwGame.EDaily) {
+                if (e.v >= 9) { this.Big(Tr.T("ui.028", "今日功课圆满"), Tr.T("ui.029", "历练令 +2 · 秘境钥匙 +1 · 灵玉髓 +3"), Tr.T("ui.030", "功课")); Sfx.Win(); }
+                else { this.Toast(WwL.Fmt(Tr.T("ui.031", "今日功课「{0}」完成"), e.s)); Sfx.Total(); }
+            } else if (k == WwGame.EExpEnd) {
+                this.modal = 10; this.fx.texts.Clear();
+                if (e.v == 1) { Sfx.Win(); } else if (e.v == 0) { Sfx.Total(); } else { WwAudio.Bell(); }
+                this.Save();
+            } else if (k == WwGame.EFloor) {
+                if (this.tab == 1) { this.fx.Text(684, 210, WwL.Fmt(Tr.T("ui.032", "第 {0} 层 通过"), Convert.ToString((int)e.v)), WwArt.Gold, 26); this.fx.Burst(684, 330, 26, WwArt.Gold, 300, 3.5); }
+                Sfx.Total();
+            } else if (k == WwGame.ERecruit) {
+                this.Toast(WwL.Fmt(Tr.T("ui.033", "新弟子「{0}」拜入门下"), e.s));
+                WwAudio.Bell();
+                this.fx.Burst(this.mx, this.my, 24, 0xFFFFE7A8, 240, 3);
+            }
+        }
+        g.events.Clear();
+    }
+
+    public void DoClick() {
+        if (this.g.tribActive) { return; }
+        this.g.Click();
+    }
+    public void DoBreak() {
+        WwGame g = this.g;
+        if (g.stage >= WwData.MaxStage && g.ascended) { this.Toast(Tr.T("ui.034", "你已飞升。去「轮回」页签开启新的轮回")); return; }
+        if (!g.CanBreak()) { this.Toast(Tr.T("ui.035", "灵气未满，继续运功或闭关")); return; }
+        g.Break();
+    }
+
+    // ================= 绘制 =================
+    public void Render(GuiHost h, Canvas c, double alpha) { this.Frame(c, h.StageWidth(), h.StageHeight()); }
+    public void Frame(Canvas c, int sw, int sh) {
+        G.Begin(c, sw, sh);
+        Ui.Begin(this.mx, this.my, this.clicked, false, this.time);
+        this.clicked = false;
+        for (int i = 0; i < 32; i++) { this.marked[i] = false; }
+        G.tx = G.tx + this.fx.shakeX * G.k; G.ty = G.ty + this.fx.shakeY * G.k;
+        if (this.screen == 0) {
+            WwInk.Land(this.time, WwArt.JadeHi, 0);
+            bool click0 = Ui.clicked;
+            if (this.modal != 0) { Ui.clicked = false; }
+            this.Title();
+            if (this.modal == 1) { Ui.clicked = click0; WwModals.Settings(this); }
+            if (this.modal == 11) { Ui.clicked = click0; WwModals.LangPick(this); }
+        } else if (this.g.tribActive) {
+            this.trib.Draw(this);
+        } else {
+            int tint = WwArt.TierColor(this.g.stage / 4);
+            WwInk.Land(this.time, tint, 0);
+            bool click0 = Ui.clicked;
+            if (this.modal != 0) { Ui.clicked = false; }
+            this.TopBar();
+            this.Left();
+            WwTabs.Center(this);
+            this.Right();
+            if (this.modal == 0) { this.Focus(); }
+            this.DrawBig();
+            if (this.modal != 0) { Ui.clicked = click0; WwModals.Draw(this); }
+            Ui.Toast(684, 652, this.toast, this.toastT);
+        }
+        this.fx.Draw();
+        WwUi.DrawTip();
+        this.fx.DrawFlash();
+    }
+
+    void Title() {
+        double t = this.time;
+        G.Glow(640, 250, 380, 0xFF7FD6BE, 50);
+        string title = Tr.T("title.name", "云阶问道");
+        List<string> ch = Txt.Chars(title);
+        bool vertical = ch.Count == 4 && (Tr.Code() == "zh-Hans" || Tr.Code() == "zh-Hant" || Tr.Code() == "ja" || Tr.Code() == "ko");
+        if (vertical) {
+            for (int i = 0; i < 4; i++) {
+                double y = 128 + i * 88;
+                double a = Ease.Clamp01(t * 1.3 - i * 0.25);
+                G.Glow(640, y, 60 * a, 0xFF0A1416, (int)(140 * a));
+                G.TextC(640 + 3, y + 4, ch[i], G.A(0xA0000000, a), 80, true);
+                G.TextC(640, y, ch[i], G.A(0xFFF4ECD8, a), 80, true);
+            }
+            WwUi.Seal(712, 448, 52, Ease.Clamp01(t - 1.0), Tr.T("ui.040", "问心"));
+        } else {
+            double a = Ease.Clamp01(t * 1.3);
+            double fs = Tr.Fit(title, 900, 64, 30);
+            G.Glow(640, 190, 300 * a, 0xFF0A1416, (int)(150 * a));
+            G.TextC(643, 194, title, G.A(0xA0000000, a), fs, true);
+            G.TextC(640, 190, title, G.A(0xFFF4ECD8, a), fs, true);
+            WwInk.Brush(640 - 220 * a, 236, 640 + 220 * a, 236, 4, G.A(0xFFF2CE73, 0.6 * a));
+            G.TextC(640, 380, Tr.T("title.sub", "修仙放置 · 水墨长卷"), G.A(0xFFE8E0C8, Ease.Clamp01(t - 0.6)), 22, false);
+            WwUi.Seal(640, 446, 52, Ease.Clamp01(t - 1.0), Tr.T("ui.040", "问心"));
+        }
+        double sa = Ease.Clamp01(t - 0.8);
+        WwUi.TC(400, 290, Tr.T("ui.041", "一 念 起 · 云 阶 万 级"), G.A(0xFFB8D8CE, sa), 20, false, 380);
+        WwUi.TC(880, 290, Tr.T("ui.042", "十 境 · 天 劫 · 轮 回"), G.A(0xFFB8D8CE, sa), 20, false, 380);
+        WwUi.TC(400, 322, Tr.T("ui.043", "吐纳 · 功法 · 炼丹 · 炼器"), G.A(0x9098B8B0, sa), 15, false, 380);
+        WwUi.TC(880, 322, Tr.T("ui.044", "洞府 · 宗门 · 探索 · 秘境"), G.A(0x9098B8B0, sa), 15, false, 380);
+        double by = 520;
+        if (this.hasSave) {
+            int st = this.store.GetInt("stage", 0);
+            if (WwUi.Btn(530, by, 220, 56, Tr.T("ui.045", "继续修行"), 0xFF2F8A74, true, 22)) { this.Begin(false); return; }
+            G.TextC(640, by + 72, WwL.Fmt(Tr.T("ui.046", "存档：{0} · 第 {1} 世 · 道心 {2}"), WwData.RealmName(st), Convert.ToString(this.store.GetInt("rebirths", 0) + 1), Convert.ToString(this.store.GetInt("dao", 0))), WwArt.Dim, 15, false);
+            if (WwUi.Btn(440, by + 92, 130, 42, this.newArm > 0 ? Tr.T("ui.047", "再点确认") : Tr.T("ui.048", "新的修行"), this.newArm > 0 ? 0xFF9A3A32 : 0xFF4A4F52, true, 16)) {
+                if (this.newArm > 0) { this.Begin(true); this.newArm = 0; return; } else { this.newArm = 3; this.Toast(Tr.T("ui.049", "将清空现有存档：3 秒内再点一次确认")); }
+            }
+            if (WwUi.Btn(575, by + 92, 130, 42, Tr.T("ui.050", "设置"), 0xFF3E5A5E, true, 16)) { this.modal = 1; }
+            if (WwUi.Btn(710, by + 92, 130, 42, Tr.T("ui.051", "退出"), 0xFF3E4648, true, 16)) { this.wantQuit = true; }
+        } else {
+            if (WwUi.Btn(530, by, 220, 56, Tr.T("ui.052", "踏上云阶"), 0xFF2F8A74, true, 22)) { this.Begin(true); return; }
+            G.TextC(640, by + 72, Tr.T("ui.053", "空格 运功 · B 突破 · 1-8 页签 · M 静音 · Esc 菜单"), WwArt.Dim, 15, false);
+            if (WwUi.Btn(505, by + 92, 130, 42, Tr.T("ui.050", "设置"), 0xFF3E5A5E, true, 16)) { this.modal = 1; }
+            if (WwUi.Btn(645, by + 92, 130, 42, Tr.T("ui.051", "退出"), 0xFF3E4648, true, 16)) { this.wantQuit = true; }
+        }
+        G.TextR(1264, 704, WwL.Fmt(Tr.T("ui.054", "云阶问道 {0} · 全部画面与声音均为程序生成"), Version), 0x708FA6A0, 13, false);
+        Ui.Toast(640, 470, this.toast, this.toastT);
+    }
+
+    void TopBar() {
+        WwGame g = this.g;
+        G.RGrad(-G.ox, 0, G.stageW, 64, 0, 0xF0101E21, 0xD00A1315);
+        G.Rect(-G.ox, 63, G.stageW, 1, 0x603C6A62);
+        if (Tr.CharWrap() && Tr.Code() != "th") { WwUi.Seal(40, 32, 40, 1, Tr.T("ui.055", "问道")); } else { WwUi.Emblem(40, 32, 18); }
+        WwUi.TL(70, 22, Tr.T("ui.056", "云阶问道"), WwArt.Paper, 21, true, 140);
+        WwUi.TL(70, 45, WwL.Fmt(Tr.T("ui.057", "第 {0} 世 · {1}{2}"), Convert.ToString(g.rebirths + 1), WwL.RootGrade(g.rootGrade), WwL.Root(g.root)), WwArt.Dim, 13, false, 144);
+        this.Stat(222, Tr.T("ui.058", "境界"), WwL.Big(g.stage / 4), WwArt.TierColor(g.stage / 4), 134);
+        this.Stat(362, Tr.T("ui.059", "战力"), WwData.N(g.Power()), 0xFFFFB27A, 100);
+        this.Stat(470, Tr.T("ui.060", "灵石"), WwData.N(this.stoneShown), WwArt.Gold, 100);
+        this.Stat(578, Tr.T("ui.061", "道心"), Convert.ToString(g.dao), 0xFFE2B8FF, 80);
+        this.Stat(666, Tr.T("ui.062", "灵气/秒"), g.QiRate() < 100 ? WwData.Dec(g.QiRate()) : WwData.N(g.QiRate()), WwArt.JadeHi, 104);
+        this.Stat(776, Tr.T("ui.063", "声望"), Convert.ToString(g.rep), 0xFFBFE6FF, 90);
+        if (Ui.Hit(666, 8, 100, 50)) { Ui.Tip(666, 66, Tr.T("ui.064", "灵气收益"), Tr.T("ui.065", "吐纳类功法、聚灵阵、灵佩、成就（每个 +2%）、道心天赋「宿慧」与水灵根都会提高。")); }
+        if (Ui.Hit(362, 8, 100, 50)) { Ui.Tip(362, 66, Tr.T("ui.059", "战力"), WwL.Fmt(Tr.T("ui.066", "攻击 {0}，气血 {1}，暴击 {2}，暴伤 {3}，减伤 {4}，吸血 {5}"), WwData.N(g.Atk()), WwData.N(g.MaxHp()), WwData.Pct(g.Crit()), WwData.Pct(g.CritDmg()), WwData.Pct(g.Def()), WwData.Pct(g.Steal()))); }
+        if (Ui.Hit(578, 8, 86, 50)) { Ui.Tip(578, 66, Tr.T("ui.061", "道心"), Tr.T("ui.067", "轮回转世所得，用于参悟道心天赋，永久保留。")); }
+        if (Ui.Hit(776, 8, 90, 50)) { Ui.Tip(776, 66, Tr.T("ui.068", "宗门声望"), WwL.Fmt(Tr.T("ui.069", "完成宗门任务获得，提升宗门品级：弟子上限与任务品阶随之提高。当前：{0}"), WwL.Rank(g.SectRank()))); }
+        if (WwUi.Btn(880, 14, 84, 36, WwL.Fmt(Tr.T("ui.070", "成就 {0}"), Convert.ToString(g.AchCount())), 0xFF5A4A2A, true, 15)) { this.modal = 3; this.newAch = 0; }
+        if (this.newAch > 0) { G.Circle(960, 16, 9, 0xFFE0453A); G.TextC(960, 16, Convert.ToString(this.newAch), 0xFFFFFFFF, 11, true); }
+        if (WwUi.Btn(972, 14, 84, 36, Tr.T("ui.071", "图鉴"), 0xFF3E5A5E, true, 15)) { this.modal = 4; }
+        if (WwUi.Btn(1064, 14, 84, 36, Tr.T("ui.050", "设置"), 0xFF3E5A5E, true, 15)) { this.modal = 1; }
+        if (WwUi.Btn(1156, 14, 100, 36, Tr.T("ui.072", "菜单 Esc"), 0xFF3E4648, true, 15)) { this.modal = 2; }
+    }
+    void Stat(double x, string k, string v, int col, double w) {
+        WwUi.TL(x, 20, k, WwArt.Dim, 13, false, w);
+        WwUi.TL(x, 44, v, col, 19, true, w);
+    }
+
+    void Left() {
+        WwGame g = this.g;
+        WwArt.Panel(LX, LY, LW, LH);
+        double frac = this.qiShown / g.QiCap();
+        if (frac > 1) { frac = 1; }
+        int tc = WwArt.TierColor(g.stage / 4);
+        WwInk.RootBadge(g.root, g.rootGrade, 46, 108, 15, this.time);
+        if (Ui.Hit(28, 90, 36, 36)) { Ui.Tip(28, 132, Tr.F("root.full", "{0}{1}", WwL.RootGrade(g.rootGrade), WwL.Root(g.root)), WwL.RootDesc(g.root).Replace("{0}", WwData.Pct(WwData.RootPct(g.rootGrade))).Replace("{1}", WwData.Pct(WwData.RootPct(g.rootGrade) * 0.5))); }
+        WwUi.TC(FigX, 108, WwData.RealmName(g.stage), tc, 25, true, 228);
+        G.TextR(LX + LW - 18, 108, Convert.ToString(g.stage + 1) + "/40", WwArt.Dim, 13, false);
+        WwArt.Cultivator(FigX, FigY, 0.92, this.time, frac, g.stage / 4, this.clickPulse);
+        for (int i = 0; i < 12; i++) {
+            double ph = (this.time * (0.25 + 0.05 * (i % 3)) + i * 0.083) % 1.0;
+            double a = i * 0.53 + 0.4;
+            double r = 160 * (1 - ph);
+            G.Circle(FigX + Math.Cos(a) * r, FigY - 20 + Math.Sin(a) * r * 0.6, 2.4, G.A(tc, ph * 0.8));
+        }
+        for (int i = 0; i < 4; i++) {
+            double px = FigX - 45 + i * 30;
+            bool on = g.stage % 4 >= i;
+            G.Diamond(px, 398, on ? 7 : 5, on ? tc : 0x603C6A62);
+            if (Tr.CharWrap() && Tr.Code() != "th") { G.TextC(px, 414, WwL.Small(i), on ? WwArt.Paper : 0xFF4F5F5C, 11, false); } else if (i == g.stage % 4) { WwUi.TC(FigX, 416, WwL.Small(i), WwArt.Paper, 12, false, 200); }
+        }
+        double by = 444;
+        WwUi.TL(32, by - 12, Tr.T("ui.073", "灵气"), WwArt.Paper, 15, true, 100);
+        G.TextR(314, by - 12, WwData.N(this.qiShown) + " / " + WwData.N(g.QiCap()), WwArt.JadeHi, 14, true);
+        WwArt.Bar(32, by, 282, 16, frac, 0xFF3FB89A, 0xFFA8F0DC);
+        if (frac >= 1) { G.RStroke(30, by - 2, 286, 20, 10, G.A(WwArt.Gold, 0.5 + 0.5 * Math.Sin(this.time * 6)), 1.5); }
+        WwUi.TL(32, by + 30, Tr.T("ui.074", "气血"), WwArt.Paper, 13, false, 100);
+        G.TextR(314, by + 30, WwData.N(g.hp) + " / " + WwData.N(g.MaxHp()), 0xFFFF9C9C, 13, false);
+        WwArt.Bar(32, by + 40, 282, 8, g.hp / g.MaxHp(), 0xFFB83A3A, 0xFFFF8F8F);
+        double cx = 32;
+        if (g.injuryT > 0) { cx = this.Chip(cx, 506, WwL.Fmt(Tr.T("ui.075", "道伤 {0}"), WwData.Clock(g.injuryT)), 0xFFFF7A6A); }
+        if (g.rageT > 0) { cx = this.Chip(cx, 506, WwL.Fmt(Tr.T("ui.076", "狂血 {0}"), WwData.Clock(g.rageT)), 0xFFFF5A4A); }
+        if (g.wealthT > 0) { cx = this.Chip(cx, 506, WwL.Fmt(Tr.T("ui.077", "聚宝 {0}"), WwData.Clock(g.wealthT)), WwArt.Gold); }
+        if (g.breakPills > 0) { cx = this.Chip(cx, 506, WwL.Fmt(Tr.T("ui.078", "破境×{0}"), Convert.ToString(g.breakPills)), 0xFFFFC94D); }
+        if (g.shieldPill > 0) { cx = this.Chip(cx, 506, Tr.T("ui.079", "固元"), 0xFF9FB8FF); }
+        if (cx == 32) { WwUi.TL(32, 506, WwL.Fmt(Tr.T("ui.080", "每秒 +{0} 灵气"), WwData.N(g.QiRate())), WwArt.Dim, 12, false, 280); }
+        double y = 524;
+        double pul = Math.Sin(this.time * 6) * 0.5 + 0.5;
+        if (WwUi.Btn(32, y, 134, 56, Tr.T("ui.081", "运 功"), 0xFF2F8A74, true, 21)) { this.DoClick(); }
+        this.Mark(0, 32, y, 134, 56);
+        bool can = g.CanBreak();
+        bool gate = WwData.IsGate(g.stage);
+        bool top = g.stage >= WwData.MaxStage;
+        if (can) { G.Glow(247, y + 28, 110, WwArt.Gold, (int)(60 + 80 * pul)); }
+        string bl = top ? Tr.T("ui.082", "飞 升") : (WwData.HasTrib(g.stage) ? Tr.T("ui.083", "渡 劫") : (gate ? Tr.T("ui.084", "破 境") : Tr.T("ui.085", "突 破")));
+        if (WwUi.Btn(180, y, 134, 56, bl, can ? 0xFFB8862E : 0xFF4A5052, true, 21)) { this.DoBreak(); }
+        if (g.quest < WwData.QKind.Length && (WwData.QKind[g.quest] == 1 || g.quest == 1)) {
+            if (can) { this.Mark(g.quest, 180, y, 134, 56); } else { this.Mark(g.quest, 32, y, 134, 56); }
+        }
+        WwUi.TC(99, y + 68, WwL.Fmt(Tr.T("ui.086", "+{0} 灵气"), WwData.N(g.ClickGain())), WwArt.Dim, 12, false, 140);
+        string sub = top ? (g.ascended ? Tr.T("ui.087", "已飞升") : Tr.T("ui.088", "最终天劫")) : (gate ? WwL.Fmt(Tr.T("ui.089", "成功率 {0}{1}"), WwData.Pct(g.BreakChance()), (WwData.HasTrib(g.stage) ? Tr.T("ui.090", " · 天劫") : "")) : Tr.T("ui.091", "小境界必成"));
+        WwUi.TC(247, y + 68, sub, gate || top ? 0xFFFFC27A : WwArt.Dim, 12, false, 140);
+        if (Ui.Hit(180, y, 134, 56)) {
+            string tip = gate ? WwL.Fmt(Tr.T("ui.092", "须先过心魔关（成功率 {0}，失败散去两成半灵气）{1}"), WwData.Pct(g.BreakChance()), (WwData.HasTrib(g.stage) ? WwL.Fmt(Tr.T("ui.093", "，再渡天劫：{0} 道天雷，道基 {1}。"), Convert.ToString(WwData.TribBolts(g.stage)), WwData.N(g.Shield())) : Tr.T("ui.period", "。"))) : Tr.T("ui.094", "灵气盈满即可晋升，必定成功，功法点 +1。");
+            if (top) { tip = Tr.T("ui.095", "真仙圆满后可渡最终天劫（24 道天雷）——成功即白日飞升。"); }
+            Ui.Tip(180, y - 130, gate ? Tr.T("ui.096", "大境界突破") : Tr.T("ui.097", "突破"), tip);
+        }
+        int[] ps = new int[] { 0, 2, 3, 4 };
+        double py = 612;
+        for (int i = 0; i < 4; i++) {
+            int p = ps[i];
+            double px = 32 + i * 72;
+            bool hov = Ui.Hit(px, py, 66, 80);
+            G.RRect(px, py, 66, 80, 10, hov ? 0xFF1E3A3C : 0xFF122326);
+            G.RStroke(px, py, 66, 80, 10, G.A(WwData.PillColor[p], hov ? 0.7 : 0.3), 1);
+            WwArt.PillIcon(p, px + 33, py + 24, 1.0, this.time);
+            WwUi.Lines(px + 33, py + 50, WwL.Pill(p), WwArt.Paper, 12, 62, 2);
+            G.TextC(px + 33, py + 67, "×" + Convert.ToString(g.pills[p]), g.pills[p] > 0 ? WwData.PillColor[p] : 0xFF4F5F5C, 12, true);
+            if (hov) { Ui.Tip(px, py - 110, WwL.Fmt(Tr.T("ui.098", "{0}（点击服用）"), WwL.Pill(p)), WwL.PillDesc(p)); }
+            if (Ui.Click(px, py, 66, 80)) {
+                if (g.pills[p] <= 0) { this.Toast(WwL.Fmt(Tr.T("ui.099", "没有{0}，去丹房炼制"), WwL.Pill(p))); } else { g.UsePill(p); }
+            }
+        }
+    }
+    double Chip(double x, double y, string s, int col) {
+        if (x > 300) { return x; }
+        double fs = Tr.Fit(s, 136, 12, 9);
+        double w = G.Measure(s, fs) + 14;
+        if (x + w > 316) { fs = Tr.Fit(s, 316 - x - 14, fs, 8); w = Math.Min(316 - x, G.Measure(s, fs) + 14); }
+        G.RRect(x, y - 10, w, 20, 10, G.A(col, 0.18));
+        G.RStroke(x, y - 10, w, 20, 10, G.A(col, 0.6), 1);
+        G.TextL(x + 7, y, s, col, fs, true);
+        return x + w + 6;
+    }
+
+    void Right() {
+        WwGame g = this.g;
+        WwArt.Panel(RX, RY, RW, RH);
+        double x = RX + 16; double w = RW - 32;
+        WwArt.Title(x, RY + 22, Tr.T("ui.100", "修行指引"));
+        double y = RY + 46;
+        if (g.quest < WwData.QTitle.Length) {
+            int q = g.quest;
+            if (this.questFlash > 0) { G.RRect(RX + 6, y - 6, RW - 12, 140, 10, G.A(WwArt.Gold, this.questFlash * 0.22)); }
+            WwUi.TL(x, y + 8, Convert.ToString(q + 1) + ". " + WwL.QTitle(q), WwArt.Gold, 16, true, w);
+            double ny = WwArt.Wrap(x, y + 24, w, WwL.QDesc(q), WwArt.Paper, 13, 18);
+            double cnt = g.QuestCount(); int need = WwData.QNeed[q]; int kind = WwData.QKind[q];
+            string prog = kind == 1 ? (cnt >= need ? Tr.T("ui.101", "已达成") : WwL.Fmt(Tr.T("ui.102", "当前 {0}"), WwData.RealmName((int)cnt))) : WwData.N(Math.Min(cnt, need)) + " / " + Convert.ToString(need);
+            WwArt.Bar(x, ny + 6, w, 8, cnt / need, 0xFFB8862E, 0xFFFFE08A);
+            WwUi.TL(x, ny + 28, prog, WwArt.Dim, 12, false, w * 0.45);
+            if (WwData.QStones[q] > 0) { WwUi.TR(x + w, ny + 28, WwL.Fmt(Tr.T("ui.103", "奖励 {0} 灵石"), WwData.N(WwData.QStones[q])), WwArt.Gold, 12, false, w * 0.55); }
+        } else {
+            WwArt.Wrap(x, y + 4, w, Tr.T("ui.104", "指引已全部完成。冲击更高境界、闯秘境深处，或轮回积累道心，终有一日白日飞升。"), WwArt.Paper, 13, 18);
+        }
+        double dy = RY + 214;
+        G.Rect(RX + 12, dy - 14, RW - 24, 1, 0x403C6A62);
+        WwArt.Title(x, dy + 4, Tr.T("ui.105", "今日功课"));
+        WwUi.TR(x + w, dy + 4, WwL.Fmt(Tr.T("ui.106", "连续 {0} 天"), Convert.ToString(g.streak)), WwArt.Dim, 12, false, 64);
+        for (int k = 0; k < 4; k++) {
+            int id = g.dailyId[k];
+            double ry = dy + 30 + k * 24;
+            bool done = g.dailyDone[k] == 1;
+            G.RRect(x, ry - 7, 14, 14, 3, done ? 0xFF3FB89A : 0xFF0A1416);
+            G.RStroke(x, ry - 7, 14, 14, 3, 0x803C6A62, 1);
+            if (done) { G.Line(x + 3, ry, x + 6, ry + 4, 0xFFFFFFFF, 2); G.Line(x + 6, ry + 4, x + 11, ry - 4, 0xFFFFFFFF, 2); }
+            WwUi.TL(x + 20, ry, WwL.Daily(id), done ? 0xFF6F8A84 : WwArt.Paper, 12, false, w - 72);
+            double pr = Math.Min(g.DailyProg(k), WwData.DailyNeed[id]);
+            WwUi.TR(x + w, ry, done ? Tr.T("ui.107", "完成") : WwData.N(Math.Max(0, pr)) + "/" + Convert.ToString(WwData.DailyNeed[id]), done ? 0xFF6FCFA0 : WwArt.Dim, 12, false, 50);
+        }
+        if (Ui.Hit(x, dy + 20, w, 100)) { Ui.Tip(RX - 10, dy + 120, Tr.T("ui.105", "今日功课"), WwL.Fmt(Tr.T("ui.108", "每项完成得灵石 {0}；四项全部完成另得历练令 ×2、秘境钥匙 ×1、灵玉髓 ×3、兽核 ×6。每日 0 点（北京时间）刷新。"), WwData.N(g.DailyReward()))); }
+        double ly = RY + 352;
+        G.Rect(RX + 12, ly - 14, RW - 24, 1, 0x403C6A62);
+        WwArt.Title(x, ly + 4, Tr.T("ui.109", "见闻"));
+        double yy = ly + 26;
+        int n = g.log.Count; int shown = 0;
+        for (int i = n - 1; i >= 0 && yy < RY + RH - 40; i--) {
+            double a = shown < 4 ? 1.0 : Math.Max(0.35, 1.0 - (shown - 3) * 0.1);
+            double ny = WwArt.Wrap(x, yy, w, g.log[i], G.A(g.logCol[i], a), 12, 17);
+            yy = ny + 4;
+            shown += 1;
+        }
+    }
+
+    // ================= 引导聚焦 =================
+    public void Mark(int id, double x, double y, double w, double h) {
+        if (id < 0 || id >= 32) { return; }
+        this.marked[id] = true; this.markX[id] = x; this.markY[id] = y; this.markW[id] = w; this.markH[id] = h;
+    }
+    void Focus() {
+        WwGame g = this.g;
+        if (g.quest >= WwData.QTitle.Length || this.alch.active) { return; }
+        int q = g.quest;
+        int f = WwData.QFocus[q];
+        double x = 0; double y = 0; double w = 0; double h = 0;
+        int wantTab = f >= 2 ? f - 2 : -1;
+        if (q == 12 && g.bld[4] == 0) { wantTab = 5; }
+        if (wantTab >= 0 && this.tab != wantTab && WwTabs.TabOpen(this, wantTab)) {
+            x = WwTabs.TabX(wantTab); y = CY + 10; w = WwTabs.TabW; h = 40;
+        } else if (this.marked[q]) {
+            x = this.markX[q]; y = this.markY[q]; w = this.markW[q]; h = this.markH[q];
+        }
+        if (w <= 0) { return; }
+        double p2 = Math.Sin(this.time * 5) * 0.5 + 0.5;
+        G.RStroke(x - 4 - p2 * 3, y - 4 - p2 * 3, w + 8 + p2 * 6, h + 8 + p2 * 6, 12, G.A(WwArt.Gold, 0.5 + 0.5 * p2), 2.5);
+        if (x < 350 && y > 480) { return; }
+        double ay = y - 14 - p2 * 6;
+        WwArt.Tri(x + w / 2 - 9, ay - 10, x + w / 2 + 9, ay - 10, x + w / 2, ay + 2, WwArt.Gold);
+    }
+
+    void DrawBig() {
+        if (this.bigText == null || this.bigT > 2.8) { return; }
+        double t = this.bigT;
+        double a = t < 0.2 ? t / 0.2 : (t > 2.3 ? (2.8 - t) / 0.5 : 1.0);
+        double sc = 0.7 + 0.3 * Ease.OutBack(Math.Min(1, t / 0.35));
+        G.Rect(-G.ox, 250, G.stageW, 140, G.A(0xC0050A0B, a));
+        G.Rect(-G.ox, 250, G.stageW, 2, G.A(WwArt.Gold, a * 0.7));
+        G.Rect(-G.ox, 388, G.stageW, 2, G.A(WwArt.Gold, a * 0.7));
+        WwInk.Brush(300, 374, 300 + 680 * Ease.OutCubic(t / 0.6), 374, 5, G.A(WwArt.Gold, a * 0.3));
+        G.TextC(640 + 3, 306 + 3, this.bigText, G.A(0xFF000000, a * 0.7), 50 * sc, true);
+        G.TextC(640, 306, this.bigText, G.A(WwArt.Gold, a), 50 * sc, true);
+        G.TextC(640, 356, this.bigSub, G.A(WwArt.Paper, a), 18, false);
+        if (this.bigSeal != null) { WwUi.SealStamp(990, 318, 70, t, -12, this.bigSeal); }
+    }
+
+    public void Stop(GuiHost h) { if (this.screen == 1) { this.Save(); } }
+
+    // ================= 巡演截图 =================
+    public void Shot(string n) {
+        // 巡演快进跳过了粒子生命周期：截图前清掉上一幕残留的粒子与飘字
+        if (this.tour != null && this.tour != "") { this.fx.parts.Clear(); this.fx.texts.Clear(); this.fx.flash = 0; this.fx.shake = 0; this.fx.shakeX = 0; this.fx.shakeY = 0; }
+        if (!Snap.Offscreen()) { Snap.Window(this.tour + "/" + n + ".png"); return; }
+        Canvas c = Snap.BeginOff(1280, 720);
+        this.Frame(c, 1280, 720);
+        Snap.EndOff(this.tour + "/" + n + ".zpx", 1280, 720);
+    }
+    public void Fast(double sec) {
+        double t = 0;
+        while (t < sec) { this.g.Tick(0.1); t += 0.1; }
+        this.g.events.Clear();
+        this.qiShown = this.g.qi; this.stoneShown = this.g.stones;
+    }
+    void Tour(GuiHost h, double dt) {
+        this.tourWait -= dt;
+        if (this.tourWait > 0) { return; }
+        int s = this.tourStep;
+        this.tourStep += 1;
+        this.tourWait = WwTour.Step(this, s);
+        if (this.tourWait < 0) { h.RequestStop(); }
+    }
+    // 无窗口巡演（锁屏也能跑）
+    public void Headless() {
+        this.Init(null);
+        double dt = 1.0 / 30;
+        int s = 0;
+        double wait = 0;
+        int guard = 0;
+        while (guard < 200000) {
+            guard++;
+            this.Advance(dt);
+            wait -= dt;
+            if (wait > 0) { continue; }
+            wait = WwTour.Step(this, s);
+            s++;
+            if (wait < 0) { return; }
+        }
+    }
+}
+
+public class WuweiMain {
+    static void Main() {
+        string tour = Environment.GetEnvironmentVariable("WW_TOUR");
+        if (tour != null && tour != "" && Snap.Offscreen()) { WwApp a = new WwApp(); a.Headless(); return; }
+        if (Environment.GetEnvironmentVariable("WW_SIM") == "1") { WwSim.Run(); return; }
+        GuiHost host = new GuiHost(Tr.T("ui.056", "云阶问道"), 1280, 720, 16);
+        host.Run(new WwApp());
+    }
+}

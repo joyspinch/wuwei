@@ -1,0 +1,673 @@
+using System;
+using System.Collections.Generic;
+using Kit;
+
+// 云阶问道 —— 探索地图与奇遇、秘境、宗门（弟子与任务）、存档。
+public class WwWorld {
+    // ======================= 探索 =======================
+    public static bool ExpStart(WwGame g, int z) {
+        if (g.expActive || g.secActive || z >= g.zoneOpen) { return false; }
+        if (g.tokens <= 0) { g.Toast(Tr.T("world.001", "历练令不足，稍候自动恢复")); return false; }
+        g.StopFarm();
+        g.tokens -= 1;
+        g.expActive = true; g.expZone = z; g.expPhase = 0; g.expCur = 0; g.expCleared = false; g.expResult = null; g.expBonus = 0;
+        g.expStones = 0; g.expHerbs = new int[6]; g.expMats = new int[4]; g.expItems = new List<WwItem>();
+        g.hp = g.MaxHp();
+        g.nodes = new List<WwNode>();
+        KRng r = g.rng;
+        List<int> rowStart = new List<int>();
+        for (int row = 0; row < 7; row++) {
+            int cols = row == 0 || row == 6 ? 1 : 2 + r.Range(3);
+            rowStart.Add(g.nodes.Count);
+            for (int c = 0; c < cols; c++) {
+                WwNode n = new WwNode();
+                n.row = row; n.col = c; n.cols = cols; n.links = new List<int>();
+                if (row == 0) { n.type = 0; n.visited = true; }
+                else if (row == 6) { n.type = 6; }
+                else {
+                    int w = r.Range(100);
+                    if (row == 1) { n.type = w < 60 ? 1 : 2; }
+                    else if (w < 36) { n.type = 1; }
+                    else if (w < 62) { n.type = 2; }
+                    else if (w < 74) { n.type = 3; }
+                    else if (w < 86 || row == 5 && w < 92) { n.type = 4; }
+                    else { n.type = 5; }
+                }
+                g.nodes.Add(n);
+            }
+        }
+        rowStart.Add(g.nodes.Count);
+        for (int row = 0; row < 6; row++) {
+            int a0 = rowStart[row]; int a1 = rowStart[row + 1]; int b1 = rowStart[row + 2];
+            for (int a = a0; a < a1; a++) {
+                double pa = (g.nodes[a].col + 0.5) / g.nodes[a].cols;
+                int best = -1; double bd = 9;
+                for (int b = a1; b < b1; b++) {
+                    double pb = (g.nodes[b].col + 0.5) / g.nodes[b].cols;
+                    double d = Math.Abs(pa - pb);
+                    if (d < 0.3) { g.nodes[a].links.Add(b); }
+                    if (d < bd) { bd = d; best = b; }
+                }
+                if (g.nodes[a].links.Count == 0) { g.nodes[a].links.Add(best); }
+            }
+            for (int b = a1; b < b1; b++) {
+                bool has = false;
+                for (int a = a0; a < a1; a++) { if (g.nodes[a].links.Contains(b)) { has = true; } }
+                if (!has) {
+                    double pb = (g.nodes[b].col + 0.5) / g.nodes[b].cols;
+                    int best = a0; double bd = 9;
+                    for (int a = a0; a < a1; a++) { double d = Math.Abs((g.nodes[a].col + 0.5) / g.nodes[a].cols - pb); if (d < bd) { bd = d; best = a; } }
+                    g.nodes[best].links.Add(b);
+                }
+            }
+        }
+        g.Log(WwL.Fmt(Tr.T("world.002", "踏入{0}，展开探索舆图。"), WwL.Zone(z)), WwData.ZoneColor[z]);
+        return true;
+    }
+    public static bool CanGo(WwGame g, int idx) {
+        if (!g.expActive || g.expPhase != 0) { return false; }
+        return g.nodes[g.expCur].links.Contains(idx);
+    }
+    static double S(WwGame g) { return WwData.FoeStones(g.expZone, 0) * g.StoneMul(); }
+    public static void ExpGo(WwGame g, int idx) {
+        if (!WwWorld.CanGo(g, idx)) { return; }
+        g.expCur = idx;
+        WwNode n = g.nodes[idx];
+        n.visited = true;
+        int z = g.expZone;
+        g.expResult = null;
+        if (n.type == 1) { g.StartBattle(1, z, 0, z * 5 + g.rng.Range(3), 1.0, 1.0); g.expPhase = 1; }
+        else if (n.type == 5) { g.StartBattle(1, z, 1, z * 5 + 3, 1.0, 1.0); g.expPhase = 1; }
+        else if (n.type == 6) { g.StartBattle(1, z, 2, z * 5 + 4, 1.0, 1.0); g.expPhase = 1; }
+        else if (n.type == 2) {
+            int e = g.rng.Range(20);
+            for (int k = 0; k < 6 && g.evSeen[e] == 1; k++) { e = g.rng.Range(20); }
+            g.expEvent = e; g.evSeen[e] = 1; g.expPhase = 2;
+        } else if (n.type == 3) {
+            double s = Math.Floor(S(g) * (4 + g.rng.Unit() * 3));
+            g.expStones += s;
+            int m = g.rng.Range(3); int mn = 2 + g.rng.Range(3);
+            g.expMats[m] += mn;
+            string t = WwL.Fmt(Tr.T("world.003", "宝箱：灵石 +{0}，{1} +{2}"), WwData.N(s), WwL.Mat(m), Convert.ToString(mn));
+            if (g.rng.Range(100) < 22 + 4 * g.talent[8]) {
+                WwItem it = g.MakeItem(g.rng.Range(4), g.ItemTierFor(z), 8 + 6 * g.talent[8]);
+                g.expItems.Add(it); g.itemSeen[it.tier * 4 + it.slot] = 1;
+                t = t + Tr.T("sep.list", "，") + it.FullName();
+            }
+            g.expResult = t;
+            g.Ev(WwGame.EWin, s, "chest");
+        } else if (n.type == 4) {
+            g.hp = Math.Min(g.MaxHp(), g.hp + g.MaxHp() * 0.5);
+            g.qi = Math.Min(g.QiCap(), g.qi + g.QiRate() * 90);
+            g.expResult = Tr.T("world.004", "林间小憩：气血回复五成，静坐吐纳一刻");
+            g.Ev(WwGame.EHeal, g.MaxHp() * 0.5, Tr.T("world.005", "小憩"));
+        }
+    }
+    public static void ExpWin(WwGame g) {
+        WwBattle b = g.battle;
+        int z = g.expZone;
+        double s = Math.Floor(WwData.FoeStones(z, b.kind) * 1.5 * g.StoneMul() * (0.9 + g.rng.Unit() * 0.25));
+        g.expStones += s;
+        string t = WwL.Fmt(Tr.T("world.006", "击败{0}：灵石 +{1}"), WwL.Foe(b.foe), WwData.N(s));
+        if (g.rng.Range(100) < 50) { int h = g.RandHerb(z); g.expHerbs[h] += 1 + b.kind; t = t + Tr.T("sep.list", "，") + WwL.Herb(h); }
+        g.expMats[1] += b.kind == 0 ? (g.rng.Range(100) < 40 ? 1 : 0) : 3;
+        if (b.kind >= 1 && g.rng.Range(100) < (b.kind == 2 ? 60 : 22) + 5 * g.talent[8]) {
+            WwItem it = g.MakeItem(g.rng.Range(4), g.ItemTierFor(z), (b.kind == 2 ? 18 : 6) + 6 * g.talent[8]);
+            g.expItems.Add(it); g.itemSeen[it.tier * 4 + it.slot] = 1;
+            t = t + Tr.T("sep.list", "，") + it.FullName();
+        }
+        if (g.expBonus == 1) { double x = Math.Floor(S(g) * 10); g.expStones += x; t = WwL.Fmt(Tr.T("world.007", "{0}，劫修财物 +{1}"), t, WwData.N(x)); }
+        else if (g.expBonus == 2) { g.techPts += 1; t = WwL.Fmt(Tr.T("world.008", "{0}，斩破执念：功法点 +1"), t); }
+        else if (g.expBonus == 3) { g.expMats[1] += 6; t = WwL.Fmt(Tr.T("world.009", "{0}，巢中兽核 +6"), t); }
+        else if (g.expBonus == 4) { double x = Math.Floor(S(g) * 8); g.expStones += x; g.rep += 6; t = WwL.Fmt(Tr.T("world.010", "{0}，商队谢礼 +{1}，声望 +6"), t, WwData.N(x)); }
+        g.expBonus = 0;
+        g.Ev(WwGame.EWin, s, null);
+        if (b.kind == 2) {
+            g.expMats[0] += 6; g.expMats[1] += 4;
+            g.ClearZone(z);
+            g.Ev(WwGame.EBossWin, s, WwL.Foe(b.foe));
+            WwWorld.ExpEnd(g, true, false);
+            return;
+        }
+        g.expResult = t;
+        g.expPhase = 0;
+    }
+    // 结束探索：通关 / 撤退保留全部，战败保留一半
+    public static void ExpEnd(WwGame g, bool cleared, bool retreat) {
+        if (!g.expActive) { return; }
+        double keep = cleared || retreat ? 1.0 : 0.5;
+        double s = Math.Floor(g.expStones * keep);
+        if (cleared) { double bonus = Math.Floor(S(g) * 12); s += bonus; }
+        g.AddStones(s);
+        int hn = 0; int mn = 0;
+        for (int i = 0; i < 6; i++) { int k = (int)Math.Floor(g.expHerbs[i] * keep); if (k > 0) { g.herbs[i] += k; g.herbSeen[i] = 1; hn += k; } }
+        for (int i = 0; i < 4; i++) { int k = (int)Math.Floor(g.expMats[i] * keep); g.mats[i] += k; mn += k; }
+        string head = cleared ? Tr.T("world.011", "探索通关") : (retreat ? Tr.T("world.012", "见好就收") : Tr.T("world.013", "力竭败退（行囊折半）"));
+        string sum = WwL.Fmt(Tr.T("world.014", "{0}：灵石 +{1}，药材 +{2}，材料 +{3}"), head, WwData.N(s), Convert.ToString(hn), Convert.ToString(mn));
+        int ni = g.expItems.Count;
+        g.expActive = false;
+        g.st[WwData.SExped] += 1;
+        for (int i = 0; i < ni; i++) { g.GainItem(g.expItems[i], Tr.T("world.015", "探索所得")); }
+        if (ni > 0) { sum = WwL.Fmt(Tr.T("world.016", "{0}，法宝 ×{1}"), sum, Convert.ToString(ni)); }
+        g.expResult = sum;
+        g.Log(sum, cleared ? 0xFFFFD36A : 0xFFBFE6FF);
+        g.Ev(WwGame.EExpEnd, cleared ? 1 : 0, sum);
+    }
+
+    // ---- 奇遇结算 ----
+    static string Hurt(WwGame g, double f) { double d = Math.Floor(g.MaxHp() * f); g.hp = Math.Max(1, g.hp - d); g.Ev(WwGame.EFoeHit, d, null); return WwL.Fmt(Tr.T("world.017", "气血 -{0}"), WwData.N(d)); }
+    static string QiGain(WwGame g, double f) { double q = g.QiRate() * f * 900; g.qi = Math.Min(g.QiCap(), g.qi + q); return WwL.Fmt(Tr.T("log.042", "灵气 +{0}"), WwData.N(q)); }
+    static string Stn(WwGame g, double m) { double s = Math.Floor(S(g) * m); g.expStones += s; return WwL.Fmt(Tr.T("ui.013", "灵石 +{0}"), WwData.N(s)); }
+    static string Herb(WwGame g, int h, int n) { g.expHerbs[h] += n; return WwL.Herb(h) + " +" + Convert.ToString(n); }
+    static string Mat(WwGame g, int m, int n) { g.expMats[m] += n; return WwL.Mat(m) + " +" + Convert.ToString(n); }
+    static string Fight(WwGame g, double hpMul, int bonus) {
+        int z = g.expZone;
+        g.expBonus = bonus;
+        g.StartBattle(1, z, 1, z * 5 + 3, hpMul, 1.0);
+        g.expPhase = 1;
+        return Tr.T("world.018", "大战一触即发！");
+    }
+    static bool Roll(WwGame g, int pct) { return g.rng.Range(100) < pct; }
+    public static string EvOpt(int e, int k) { return WwL.EvOpt(e * 3 + k); }
+    public static void EvChoose(WwGame g, int k) {
+        if (!g.expActive || g.expPhase != 2) { return; }
+        int e = g.expEvent;
+        g.expPhase = 0;
+        g.st[WwData.SEvent] += 1;
+        int z = g.expZone;
+        string r = "";
+        if (e == 0) {
+            if (k == 0) { r = Roll(g, 55) ? WwWorld.TP(g, Tr.T("world.019", "剑痕中悟出一丝剑意")) : WwL.Fmt(Tr.T("world.020", "剑意反噬，{0}"), Hurt(g, 0.25)); }
+            else if (k == 1) { r = WwL.Fmt(Tr.T("world.021", "拓下剑痕卖与识货之人，{0}"), Stn(g, 6)); }
+            else { r = g.tech[6] >= 3 ? WwWorld.TP(g, Tr.T("world.022", "剑意相和，残碑共鸣")) + "，" + Stn(g, 3) : WwL.Fmt(Tr.T("world.023", "剑意尚浅，被残碑震退，{0}"), Hurt(g, 0.15)); }
+        } else if (e == 1) {
+            if (k == 0) {
+                if (g.pills[1] > 0) { g.pills[1] -= 1; g.rep += 5; r = WwL.Fmt(Tr.T("world.024", "喂下回春丹，灵狐衔来灵草报恩：{0}，声望 +5"), Herb(g, g.RandHerb(z), 3)); }
+                else { g.qi = g.qi * 0.9; g.rep += 3; r = Tr.T("world.025", "以灵气为灵狐疗伤（灵气 -10%），声望 +3"); }
+            } else if (k == 1) { r = Roll(g, 50) ? WwL.Fmt(Tr.T("world.026", "灵狐挣脱咬了你一口，{0}"), Hurt(g, 0.1)) : WwL.Fmt(Tr.T("world.027", "取下精钢兽夹，{0}"), Mat(g, 0, 3)); }
+            else { r = Tr.T("world.028", "你转身离去，身后传来一声哀鸣。"); }
+        } else if (e == 2) {
+            double price = Math.Floor(S(g) * 15);
+            int next = -1;
+            for (int i = 0; i < 8; i++) { if (next < 0 && !g.RecipeOk(i)) { next = i; } }
+            if (k == 2) { r = Tr.T("world.029", "散修嘟囔着收起摊子。"); }
+            else if (next < 0) { r = WwL.Fmt(Tr.T("world.030", "丹方你都识得，散修尴尬一笑，送你 {0}"), Herb(g, g.RandHerb(z), 2)); }
+            else {
+                double p = k == 0 ? price : (Roll(g, 50) ? Math.Floor(price / 2) : -1);
+                if (p < 0) { r = Tr.T("world.031", "讨价还价惹恼了散修，他拂袖而去。"); }
+                else if (g.stones < p) { r = WwL.Fmt(Tr.T("world.032", "囊中羞涩（需 {0} 灵石），只得作罢。"), WwData.N(p)); }
+                else { g.stones -= p; g.recipe[next] = 1; r = WwL.Fmt(Tr.T("world.033", "花费 {0} 灵石，习得丹方「{1}」！"), WwData.N(p), WwL.Pill(next)); }
+            }
+        } else if (e == 3) {
+            if (k == 0) { g.hp = g.MaxHp(); r = Tr.T("world.034", "泉水清冽，气血全满。"); }
+            else if (k == 1) { r = WwL.Fmt(Tr.T("world.035", "装满一壶灵泉浇灌药材，{0}"), Herb(g, 2, 3)); }
+            else { if (Roll(g, 40)) { g.pills[7] += 1; g.pillSeen[7] = 1; r = Tr.T("world.036", "泉底摸到一枚古修遗留的洗髓丹！"); } else { r = WwL.Fmt(Tr.T("world.037", "泉底暗流汹涌，{0}"), Hurt(g, 0.3)); } }
+        } else if (e == 4) {
+            if (k == 0) { r = WwWorld.Fight(g, 1.1, 2); }
+            else if (k == 1) { if (Roll(g, 50)) { r = WwL.Fmt(Tr.T("world.038", "照见本心，{0}"), QiGain(g, 0.3)); } else { g.injuryT = 60; r = Tr.T("world.039", "心神失守，道伤 60 秒"); } }
+            else { r = Tr.T("world.040", "你绕开幻境，心中执念仍在。"); }
+        } else if (e == 5) {
+            if (k == 0) { r = WwL.Fmt(Tr.T("world.041", "前辈遗泽犹存，{0}"), QiGain(g, 0.4)); }
+            else if (k == 1) {
+                if (Roll(g, 50)) { WwItem it = g.MakeItem(g.rng.Range(4), Math.Min(7, g.ItemTierFor(z) + 1), 15); g.expItems.Add(it); g.itemSeen[it.tier * 4 + it.slot] = 1; r = WwL.Fmt(Tr.T("world.042", "木匣中是一件{0}！"), it.FullName()); }
+                else { r = WwL.Fmt(Tr.T("world.043", "木匣暗藏毒针，{0}"), Hurt(g, 0.35)); }
+            } else { r = Tr.T("world.044", "你恭敬一礼，悄然离开。"); }
+        } else if (e == 6) {
+            if (k == 0) { r = WwWorld.Fight(g, 1.3, 1); }
+            else if (k == 1) { double l = Math.Floor(g.expStones * 0.3); g.expStones -= l; r = WwL.Fmt(Tr.T("world.045", "交出灵石 {0}，劫修扬长而去。"), WwData.N(l)); }
+            else { if (Roll(g, 40)) { r = WwL.Fmt(Tr.T("world.046", "劫修被你气势所慑，丢下财物逃走，{0}"), Stn(g, 5)); } else { r = WwL.Fmt(Tr.T("world.047", "激将不成，{0}"), WwWorld.Fight(g, 1.3, 1)); } }
+        } else if (e == 7) {
+            if (k == 0) { r = Mat(g, 3, 2) + (Roll(g, 30) ? WwL.Fmt(Tr.T("world.048", "，残雷灼身，{0}"), Hurt(g, 0.15)) : ""); }
+            else if (k == 1) {
+                if (Roll(g, 50) && g.marrow < 10) { g.marrow += 1; r = Tr.T("world.049", "雷火淬体，本世灵气、战力、气血 +3%！"); }
+                else { r = WwL.Fmt(Tr.T("world.050", "雷力狂暴，{0}"), Hurt(g, 0.4)); }
+            } else { r = Tr.T("world.051", "你远远避开焦木。"); }
+        } else if (e == 8) {
+            if (k == 0) { g.expBonus = 0; g.StartBattle(1, z, 0, z * 5 + g.rng.Range(3), 1.0, 1.0); g.expPhase = 1; r = Tr.T("world.052", "兽吼声中冲出一只妖物！"); }
+            else if (k == 1) { r = Roll(g, 50) ? WwL.Fmt(Tr.T("world.053", "雾散处有前人遗落的行囊，{0}"), Stn(g, 6)) : Tr.T("world.054", "路的尽头空空荡荡。"); }
+            else { g.hp = Math.Min(g.MaxHp(), g.hp + g.MaxHp() * 0.2); r = Tr.T("world.055", "退回原路稍作调息，气血回复两成。"); }
+        } else if (e == 9) {
+            int tl = 0; for (int i = 0; i < 18; i++) { tl += g.tech[i]; }
+            if (k == 0) { if (Roll(g, 30 + Math.Min(50, tl * 2))) { g.pills[6] += 1; g.pillSeen[6] = 1; r = Tr.T("world.056", "一局终了，棋盘上浮现一枚悟道丹！"); } else { r = Tr.T("world.057", "棋差一着，棋盘归于沉寂。"); } }
+            else if (k == 1) { r = Roll(g, 30) ? WwWorld.TP(g, Tr.T("world.058", "推演棋理，触类旁通")) : WwL.Fmt(Tr.T("world.059", "推演良久，{0}"), QiGain(g, 0.15)); }
+            else { r = Tr.T("world.060", "你没有落子。"); }
+        } else if (e == 10) {
+            if (k == 0) { g.wealthT = Math.Min(3600, g.wealthT + 300); r = Tr.T("world.061", "香火重燃，山神庇佑：五分钟内灵石 +60%"); }
+            else if (k == 1) { if (g.mats[0] >= 5) { g.mats[0] -= 5; g.rep += 8; r = Tr.T("world.062", "以铁精 5 块修缮小庙，声望 +8"); } else { g.rep += 2; r = Tr.T("world.063", "无材可用，只扫净了落叶，声望 +2"); } }
+            else { r = Tr.T("world.064", "你向山神点头致意。"); }
+        } else if (e == 11) {
+            if (k == 0) { int h = Math.Min(5, WwData.HerbMaxForZone(z)); r = WwL.Fmt(Tr.T("world.065", "细心采摘，{0}，{1}"), Herb(g, h, 2), Herb(g, g.RandHerb(z), 2)); }
+            else if (k == 1) { r = Roll(g, 60) ? WwL.Fmt(Tr.T("world.066", "连根移走，{0}"), Herb(g, g.RandHerb(z), 6)) : WwL.Fmt(Tr.T("world.067", "根须断裂，药性流失，只剩 {0}"), Herb(g, 0, 2)); }
+            else { r = Tr.T("world.068", "你没有打扰这片药圃。"); }
+        } else if (e == 12) {
+            if (k == 0) { r = WwWorld.Fight(g, 1.2, 3); }
+            else if (k == 1) { r = Roll(g, 50) ? WwL.Fmt(Tr.T("world.069", "悄然得手，{0}"), Mat(g, 1, 4)) : WwL.Fmt(Tr.T("world.070", "母兽归巢，{0}"), Hurt(g, 0.3)); }
+            else { r = Tr.T("world.071", "你屏息退出山洞。"); }
+        } else if (e == 13) {
+            if (k == 0) { g.expBonus = 4; g.StartBattle(1, z, 0, z * 5 + g.rng.Range(3), 1.2, 1.0); g.expPhase = 1; r = Tr.T("world.072", "围攻商队的妖物转而扑向你！"); }
+            else if (k == 1) { g.rep += 3; r = WwL.Fmt(Tr.T("world.073", "护送商队一程，{0}，声望 +3"), Stn(g, 4)); }
+            else { r = Tr.T("world.074", "你没有停下脚步。"); }
+        } else if (e == 14) {
+            if (k == 0) { r = WwL.Fmt(Tr.T("world.075", "收集星砂，{0}"), Mat(g, 2, 3)); }
+            else if (k == 1) { r = WwL.Fmt(Tr.T("world.076", "星辉入体，{0}{1}"), QiGain(g, 0.25), (Roll(g, 30) ? WwL.Fmt(Tr.T("world.077", "，星火灼伤，{0}"), Hurt(g, 0.1)) : "")); }
+            else { r = Tr.T("world.078", "你绕过陨坑。"); }
+        } else if (e == 15) {
+            if (k == 0) { if (Roll(g, 50)) { r = WwWorld.TP(g, Tr.T("world.079", "石碑中映出大道一角")); } else { g.injuryT = 60; r = Tr.T("world.080", "心神被石碑吞噬片刻，道伤 60 秒"); } }
+            else if (k == 1) { r = Roll(g, 30) ? WwL.Fmt(Tr.T("world.081", "石碑碎裂，露出 {0}"), Mat(g, 3, 3)) : WwL.Fmt(Tr.T("world.082", "掌力反震，{0}"), Hurt(g, 0.2)); }
+            else { r = Tr.T("world.083", "你移开目光，快步离开。"); }
+        } else if (e == 16) {
+            if (k == 0) {
+                if (Roll(g, 60)) { WwItem it = g.MakeItem(g.rng.Range(4), g.ItemTierFor(z), 25); g.expItems.Add(it); g.itemSeen[it.tier * 4 + it.slot] = 1; r = WwL.Fmt(Tr.T("world.084", "老者大笑，赠你一件{0}。"), it.FullName()); }
+                else { g.hp = Math.Min(g.MaxHp(), g.hp + g.MaxHp() * 0.3); r = Tr.T("world.085", "酒烈如火，你醉卧半日，醒来气血回复三成。"); }
+            } else if (k == 1) { g.pills[1] += 2; g.pillSeen[1] = 1; r = Tr.T("world.086", "老者嘟囔着丢给你两枚回春丹，翻身又睡。"); }
+            else { r = Tr.T("world.087", "你没有惊扰老者。"); }
+        } else if (e == 17) {
+            if (k == 0) { r = Herb(g, 1, 3) + (Roll(g, 30) ? WwL.Fmt(Tr.T("world.088", "，花香致幻，{0}"), Hurt(g, 0.2)) : ""); }
+            else if (k == 1) { r = WwL.Fmt(Tr.T("world.089", "烈火焚尽花海，灰烬中拾得 {0}"), Stn(g, 3)); }
+            else { r = Tr.T("world.090", "你掩住口鼻离开。"); }
+        } else if (e == 18) {
+            if (k == 0) { g.hp = Math.Min(g.MaxHp(), g.hp + g.MaxHp() * 0.5); r = WwL.Fmt(Tr.T("world.091", "倒影回以一笑，气血回复五成，{0}"), QiGain(g, 0.2)); }
+            else if (k == 1) { r = WwWorld.Fight(g, 1.0, 2); }
+            else { r = Tr.T("world.092", "你不再看那湖面。"); }
+        } else {
+            if (k == 0) {
+                if (Roll(g, 50)) { g.tokens += 1; r = WwL.Fmt(Tr.T("world.093", "钟声远播，历练令 +1，{0}"), Stn(g, 3)); }
+                else { r = WwL.Fmt(Tr.T("world.094", "钟声惊动了守山妖兽！{0}"), WwWorld.Fight(g, 1.0, 0)); }
+            } else if (k == 1) { r = WwL.Fmt(Tr.T("world.095", "钟声涤荡心神，{0}"), QiGain(g, 0.35)); }
+            else { r = Tr.T("world.096", "钟声在身后渐渐远去。"); }
+        }
+        g.expResult = r;
+        g.Log("【" + WwL.Ev(e) + "】" + r, 0xFFE8D8B0);
+    }
+    static string TP(WwGame g, string why) { g.techPts += 1; return WwL.Fmt(Tr.T("world.097", "{0}，功法点 +1"), why); }
+
+    // ======================= 秘境 =======================
+    public static bool SecOpen(WwGame g, int k) { return g.maxStage >= WwData.SecretStage[k]; }
+    public static bool SecStart(WwGame g, int k) {
+        if (g.expActive || g.secActive || !WwWorld.SecOpen(g, k)) { return false; }
+        if (g.keys <= 0) { g.Toast(Tr.T("world.098", "今日秘境钥匙已用尽，明日补满")); return false; }
+        g.StopFarm();
+        g.keys -= 1;
+        g.secActive = true; g.secKind = k; g.secFloor = 1; g.secStones = 0; g.secWait = 0;
+        g.secMod = (g.Today() + k * 2) % 6;
+        g.hp = g.MaxHp();
+        WwWorld.SecFight(g);
+        return true;
+    }
+    public static double SecStage(WwGame g) { return WwData.SecretStage[g.secKind] - 3 + g.secFloor * 0.75; }
+    public static void SecFight(WwGame g) {
+        double es = WwWorld.SecStage(g);
+        int kind = g.secFloor % 5 == 0 ? 2 : (g.secFloor % 5 == 3 ? 1 : 0);
+        int z = (int)Math.Floor((es - 1) / 4.0);
+        if (z < 0) { z = 0; }
+        if (z > 9) { z = 9; }
+        int f = kind == 2 ? z * 5 + 4 : (kind == 1 ? z * 5 + 3 : z * 5 + g.rng.Range(3));
+        g.StartBattle(2, z, kind, f, 1.0, 1.0);
+        double m = kind == 2 ? 1.25 : (kind == 1 ? 0.9 : 0.6);
+        double hm = kind == 2 ? 3.2 : (kind == 1 ? 1.6 : 0.75);
+        double hard = Math.Pow(1.38, (es - 1) / 4.0);
+        double atk = 8.0 * Math.Pow(1.34, es) * m * hard;
+        double hp = 80.0 * Math.Pow(1.34, es) * hm * hard;
+        int md = g.secMod;
+        if (md == 1) { hp = hp * 1.4; }
+        if (md == 4) { atk = atk * 1.4; }
+        if (md == 5) { hp = hp * 0.8; }
+        if (md == 0) { atk = atk * 1.3; }
+        g.battle.foeMax = Math.Floor(hp); g.battle.foeHp = g.battle.foeMax; g.battle.foeAtk = atk;
+    }
+    public static void SecWin(WwGame g) {
+        WwBattle b = g.battle;
+        int k = g.secKind; int md = g.secMod;
+        double es = WwWorld.SecStage(g);
+        double s = Math.Floor(10.0 * Math.Pow(2.6, (es - 1) / 4.0) * (b.kind == 2 ? 8 : (b.kind == 1 ? 3 : 1.5)) * g.StoneMul() * (md == 4 ? 2 : 1));
+        g.AddStones(s); g.secStones += s;
+        double dm = md == 1 ? 1.5 : 1.0;
+        string t = WwL.Fmt(Tr.T("world.099", "第 {0} 层：灵石 +{1}"), Convert.ToString(g.secFloor), WwData.N(s));
+        if (k == 0) { int n = (int)Math.Floor((2 + b.kind * 2) * dm); g.mats[1] += n; t = WwL.Fmt(Tr.T("world.100", "{0}，兽核 +{1}"), t, Convert.ToString(n)); }
+        else if (k == 1) { int n = (int)Math.Floor((2 + b.kind) * dm * (md == 3 ? 2 : 1)); int h = g.RandHerb(Math.Min(9, b.zone + 1)); g.GainHerb(h, n); t = t + Tr.T("sep.list", "，") + WwL.Herb(h); }
+        else { int n = (int)Math.Floor((1 + b.kind) * dm * (md == 2 ? 2 : 1)); g.mats[3] += n; g.mats[2] += 1; t = WwL.Fmt(Tr.T("world.101", "{0}，雷纹石 +{1}，灵玉髓 +1"), t, Convert.ToString(n)); }
+        if (b.kind == 2) {
+            int roll = g.rng.Range(100);
+            if (k == 1 && roll < 30) {
+                int next = -1; for (int i = 0; i < 8; i++) { if (next < 0 && !g.RecipeOk(i)) { next = i; } }
+                if (next >= 0) { g.recipe[next] = 1; t = WwL.Fmt(Tr.T("world.102", "{0}，丹方「{1}」"), t, WwL.Pill(next)); } else { g.pills[6] += 1; t = WwL.Fmt(Tr.T("world.103", "{0}，悟道丹"), t); }
+            } else if (roll < 55 + 5 * g.talent[8]) {
+                WwItem it = g.MakeItem(k == 0 ? 0 : g.rng.Range(4), Math.Min(7, g.ItemTierFor(b.zone) + 1), 15 + 6 * g.talent[8]);
+                g.GainItem(it, Tr.T("world.104", "秘境守卫遗宝"));
+            }
+        }
+        g.st[WwData.SFloors] += 1;
+        if (g.secFloor > g.secretBest[k]) { g.secretBest[k] = g.secFloor; }
+        double best = 0; for (int i = 0; i < 3; i++) { if (g.secretBest[i] > best) { best = g.secretBest[i]; } }
+        g.st[WwData.SSecretBest] = best;
+        g.Ev(WwGame.EFloor, g.secFloor, t);
+        g.secFloor += 1;
+        g.hp = Math.Min(g.MaxHp(), g.hp + g.MaxHp() * 0.15);
+        g.secWait = g.secAuto ? 0.9 : -1;
+    }
+    public static void SecNext(WwGame g) { if (g.secActive && !g.battle.active) { g.secWait = 0.01; } }
+    public static void SecEnd(WwGame g) {
+        if (!g.secActive) { return; }
+        g.secActive = false;
+        int reached = g.secFloor - 1;
+        string sum = WwL.Fmt(Tr.T("world.105", "{0}：闯过 {1} 层，灵石 +{2}（最佳 {3} 层）"), WwL.Secret(g.secKind), Convert.ToString(reached), WwData.N(g.secStones), Convert.ToString(g.secretBest[g.secKind]));
+        g.expResult = sum;
+        g.Log(sum, 0xFFBFE6FF);
+        g.Ev(WwGame.EExpEnd, 2, sum);
+    }
+    public static void TickSec(WwGame g, double dt) {
+        if (!g.secActive || g.battle.active) { return; }
+        if (g.secWait > 0) {
+            g.secWait -= dt;
+            if (g.secWait <= 0) { g.secWait = 0; WwWorld.SecFight(g); }
+        }
+    }
+
+    // ======================= 宗门 =======================
+    public static double RecruitCost(WwGame g) { return Math.Floor(150 * Math.Pow(3.0, g.disc.Count)); }
+    public static bool Recruit(WwGame g) {
+        if (g.disc.Count >= g.DiscCap()) { g.Toast(Tr.T("world.106", "弟子已满，提升宗门声望或天赋「收徒」")); return false; }
+        double c = WwWorld.RecruitCost(g);
+        if (g.stones < c) { return false; }
+        g.stones -= c;
+        WwDisciple d = new WwDisciple();
+        d.name = WwData.Surname[g.rng.Range(WwData.Surname.Length)] + WwData.Given[g.rng.Range(WwData.Given.Length)];
+        if (g.rng.Range(100) < 45) { d.name = d.name + WwData.Given[g.rng.Range(WwData.Given.Length)]; }
+        int r = g.rng.Range(100) + g.SectRank() * 4;
+        d.stars = r >= 97 ? 5 : (r >= 88 ? 4 : (r >= 70 ? 3 : (r >= 40 ? 2 : 1)));
+        d.root = g.rng.Range(5); d.level = 1; d.assign = -1;
+        g.disc.Add(d);
+        g.st[WwData.SRecruit] += 1;
+        g.Log(WwL.Fmt(Tr.T("world.107", "新弟子「{0}」拜入门下（{1} 星资质）"), d.Disp(), Convert.ToString(d.stars)), 0xFFFFE7A8);
+        g.Ev(WwGame.ERecruit, d.stars, d.Disp());
+        return true;
+    }
+    public static void Dismiss(WwGame g, int i) {
+        WwDisciple d = g.disc[i];
+        if (d.assign >= 100) { g.Toast(Tr.T("world.108", "弟子外出未归")); return; }
+        g.disc.RemoveAt(i);
+        for (int m = 0; m < g.miss.Count; m++) {
+            List<int> t = g.miss[m].team;
+            for (int k = 0; k < t.Count; k++) { if (t[k] > i) { t[k] = t[k] - 1; } }
+        }
+        g.Log(WwL.Fmt(Tr.T("world.109", "弟子「{0}」下山游历去了。"), d.Disp()), 0xFF8FA6A0);
+    }
+    public static void Assign(WwGame g, int i, int b) {
+        WwDisciple d = g.disc[i];
+        if (d.assign >= 100) { return; }
+        for (int k = 0; k < g.disc.Count; k++) { if (g.disc[k].assign == b) { g.disc[k].assign = -1; } }
+        d.assign = b;
+    }
+    public static void EnsureBoard(WwGame g) {
+        int n = 3 + g.SectRank() / 2;
+        if (n > 5) { n = 5; }
+        while (g.miss.Count < n) { g.miss.Add(WwWorld.NewMission(g)); }
+    }
+    static WwMission NewMission(WwGame g) {
+        WwMission m = new WwMission();
+        g.missSeq += 1;
+        m.id = g.missSeq;
+        int top = Math.Min(5, g.SectRank() + 2);
+        m.tier = 1 + g.rng.Range(top);
+        m.name = g.rng.Range(WwData.Mission.Length);
+        m.dur = Math.Floor(WwData.MissionDur[m.tier - 1] * (0.85 + g.rng.Unit() * 0.3));
+        m.left = m.dur;
+        m.req = Math.Floor(WwData.MissionReq(m.tier) * (0.9 + g.rng.Unit() * 0.2));
+        m.stones = Math.Floor(WwData.FoeStones(g.zoneOpen - 1, 0) * m.tier * 9);
+        m.mat = m.tier >= 3 ? g.rng.Range(4) : g.rng.Range(3);
+        m.matN = m.mat == 3 ? m.tier : m.tier * 2 + g.rng.Range(m.tier + 1);
+        m.herb = g.RandHerb(g.zoneOpen - 1); m.herbN = m.tier + 1;
+        m.rep = m.tier * 4;
+        m.team = new List<int>();
+        return m;
+    }
+    public static double TeamPower(WwGame g, List<int> team) {
+        double p = 0;
+        for (int i = 0; i < team.Count; i++) { if (team[i] < g.disc.Count) { p += g.disc[team[i]].Power(); } }
+        return p;
+    }
+    public static double Chance(WwGame g, WwMission m, double power) {
+        double c = power / m.req * 0.75 + 0.04 * g.bld[6];
+        return c < 0.05 ? 0.05 : (c > 0.97 ? 0.97 : c);
+    }
+    public static bool DiscFree(WwGame g, int i) { WwDisciple d = g.disc[i]; return d.assign < 100 && d.injured <= 0; }
+    public static bool Dispatch(WwGame g, int mi, List<int> team) {
+        WwMission m = g.miss[mi];
+        if (m.running || team.Count == 0) { return false; }
+        for (int i = 0; i < team.Count; i++) { if (!WwWorld.DiscFree(g, team[i])) { return false; } }
+        m.running = true; m.left = m.dur;
+        m.team = new List<int>();
+        for (int i = 0; i < team.Count; i++) { m.team.Add(team[i]); g.disc[team[i]].assign = 100 + m.id; }
+        g.st[WwData.SSent] += 1;
+        g.Log(WwL.Fmt(Tr.T("world.110", "派遣弟子执行「{0}」，约 {1} 后归来"), WwL.Mission(m.name), WwData.Dur(m.dur)), 0xFFBFE6FF);
+        return true;
+    }
+    public static double RefreshCost(WwGame g) { return Math.Floor(WwData.FoeStones(g.zoneOpen - 1, 0) * 10); }
+    public static bool Refresh(WwGame g) {
+        double c = WwWorld.RefreshCost(g);
+        if (g.stones < c) { return false; }
+        g.stones -= c;
+        for (int i = g.miss.Count - 1; i >= 0; i--) { if (!g.miss[i].running) { g.miss.RemoveAt(i); } }
+        WwWorld.EnsureBoard(g);
+        return true;
+    }
+    public static void TickSect(WwGame g, double dt) {
+        for (int i = 0; i < g.disc.Count; i++) {
+            WwDisciple d = g.disc[i];
+            if (d.injured > 0) { d.injured -= dt; }
+            if (d.assign >= 0 && d.assign < 100) { WwWorld.AddExp(g, d, dt / 60.0 * (1.0 + 0.2 * g.bld[6]) * (d.assign == 6 ? 4 : 1)); }
+        }
+        if (g.disc.Count > 0) { WwWorld.EnsureBoard(g); }
+        for (int mi = g.miss.Count - 1; mi >= 0; mi--) {
+            WwMission m = g.miss[mi];
+            if (!m.running) { continue; }
+            m.left -= dt;
+            if (m.left > 0) { continue; }
+            double pw = WwWorld.TeamPower(g, m.team);
+            bool ok = g.rng.Unit() < WwWorld.Chance(g, m, pw);
+            string names = "";
+            for (int k = 0; k < m.team.Count; k++) {
+                if (m.team[k] >= g.disc.Count) { continue; }
+                WwDisciple d = g.disc[m.team[k]];
+                d.assign = -1;
+                names = names + (names == "" ? "" : Tr.T("sep.enum", "、")) + d.Disp();
+                if (ok) { WwWorld.AddExp(g, d, m.tier * 12 * (1.0 + 0.2 * g.bld[6])); } else { d.injured = 300; }
+            }
+            string t;
+            if (ok) {
+                double mul = 1.0 + 0.1 * g.talent[13];
+                double s = Math.Floor(m.stones * mul);
+                g.AddStones(s);
+                g.mats[m.mat] += (int)Math.Floor(m.matN * mul);
+                g.herbs[m.herb] += m.herbN; g.herbSeen[m.herb] = 1;
+                g.rep += m.rep;
+                g.st[WwData.SMission] += 1;
+                t = WwL.Fmt(Tr.T("world.111", "{0} 完成「{1}」：灵石 +{2}，{3} +{4}，声望 +{5}"), names, WwL.Mission(m.name), WwData.N(s), WwL.Mat(m.mat), Convert.ToString(m.matN), Convert.ToString(m.rep));
+                if (m.tier >= 4 && g.rng.Range(100) < 25) { g.pills[6] += 1; t = WwL.Fmt(Tr.T("world.103", "{0}，悟道丹"), t); }
+            } else {
+                g.rep += 1;
+                t = WwL.Fmt(Tr.T("world.112", "{0} 执行「{1}」失利负伤，休养 5 分钟。（成功率取决于弟子战力）"), names, WwL.Mission(m.name));
+            }
+            g.Log(t, ok ? 0xFFFFE7A8 : 0xFFFF8A7A);
+            g.Ev(WwGame.EMission, ok ? 1 : 0, t);
+            g.miss.RemoveAt(mi);
+        }
+    }
+    static void AddExp(WwGame g, WwDisciple d, double x) {
+        d.exp += x;
+        while (d.level < 30 && d.exp >= d.ExpNeed()) {
+            d.exp -= d.ExpNeed();
+            d.level += 1;
+            g.Log(WwL.Fmt(Tr.T("world.113", "弟子「{0}」修为精进，升至 {1} 级"), d.Disp(), Convert.ToString(d.level)), 0xFFBFE6FF);
+        }
+    }
+}
+
+// ======================= 存档 =======================
+public class WwSave {
+    public const int Ver = 3;
+    public static void Save(WwGame g, Store st) {
+        st.SetInt("ver", Ver);
+        st.SetInt("stage", g.stage); st.Set("qi", WwSave.D(g.qi)); st.Set("stones", WwSave.D(g.stones));
+        st.Set("tech", WwSave.JI(g.tech)); st.SetInt("techPts", g.techPts); st.Set("bld", WwSave.JI(g.bld));
+        st.Set("herbs", WwSave.JI(g.herbs)); st.Set("mats", WwSave.JI(g.mats)); st.Set("pills", WwSave.JI(g.pills));
+        string items = "";
+        for (int i = 0; i < g.bag.Count; i++) { items = items + (i > 0 ? ";" : "") + WwSave.Item(g.bag[i]); }
+        st.Set("bag", items);
+        string eq = "";
+        for (int i = 0; i < 4; i++) { eq = eq + (i > 0 ? ";" : "") + (g.eq[i] == null ? "-" : WwSave.Item(g.eq[i])); }
+        st.Set("eq", eq);
+        st.Set("buffs", WwSave.D(g.rageT) + "," + WwSave.D(g.wealthT) + "," + WwSave.D(g.injuryT));
+        st.Set("misc", Convert.ToString(g.breakPills) + "," + Convert.ToString(g.shieldPill) + "," + Convert.ToString(g.marrow) + "," + Convert.ToString(g.root) + "," + Convert.ToString(g.rootGrade) + "," + Convert.ToString(g.zone) + "," + (g.farming && !g.bossFight ? "1" : "0") + "," + Convert.ToString(g.autoPill));
+        st.Set("kills", WwSave.JI(g.kills)); st.Set("life", WwSave.D(g.lifeTime));
+        st.SetInt("dao", g.dao); st.Set("talent", WwSave.JI(g.talent)); st.SetInt("rebirths", g.rebirths); st.SetInt("maxStage", g.maxStage); st.SetInt("zoneOpen", g.zoneOpen);
+        string sts = ""; for (int i = 0; i < g.st.Length; i++) { sts = sts + (i > 0 ? "," : "") + WwSave.D(g.st[i]); }
+        st.Set("st", sts);
+        st.Set("ach", WwSave.JI(g.ach)); st.Set("cleared", WwSave.JI(g.cleared));
+        st.Set("foeSeen", WwSave.JI(g.foeSeen)); st.Set("herbSeen", WwSave.JI(g.herbSeen)); st.Set("pillSeen", WwSave.JI(g.pillSeen));
+        st.Set("itemSeen", WwSave.JI(g.itemSeen)); st.Set("evSeen", WwSave.JI(g.evSeen)); st.Set("recipe", WwSave.JI(g.recipe));
+        string ds = "";
+        for (int i = 0; i < g.disc.Count; i++) {
+            WwDisciple d = g.disc[i];
+            ds = ds + (i > 0 ? ";" : "") + d.name + "," + Convert.ToString(d.stars) + "," + Convert.ToString(d.root) + "," + Convert.ToString(d.level) + "," + WwSave.D(d.exp) + "," + Convert.ToString(d.assign) + "," + WwSave.D(Math.Max(0, d.injured));
+        }
+        st.Set("disc", ds);
+        string ms = "";
+        for (int i = 0; i < g.miss.Count; i++) {
+            WwMission m = g.miss[i];
+            string tm = "";
+            for (int k = 0; k < m.team.Count; k++) { tm = tm + (k > 0 ? "|" : "") + Convert.ToString(m.team[k]); }
+            ms = ms + (i > 0 ? ";" : "") + Convert.ToString(m.id) + "," + Convert.ToString(m.name) + "," + Convert.ToString(m.tier) + "," + WwSave.D(m.dur) + "," + WwSave.D(Math.Max(0, m.left)) + "," + WwSave.D(m.req) + "," + WwSave.D(m.stones)
+                + "," + Convert.ToString(m.mat) + "," + Convert.ToString(m.matN) + "," + Convert.ToString(m.herb) + "," + Convert.ToString(m.herbN) + "," + Convert.ToString(m.rep) + "," + (m.running ? "1" : "0") + "," + (tm == "" ? "-" : tm);
+        }
+        st.Set("miss", ms);
+        st.SetInt("rep", g.rep); st.SetInt("quest", g.quest); st.Set("play", WwSave.D(g.playTime));
+        st.SetInt("tokens", g.tokens); st.Set("tokenT", WwSave.D(g.tokenT)); st.SetInt("keys", g.keys); st.Set("secretBest", WwSave.JI(g.secretBest));
+        st.SetInt("day", g.day); st.SetInt("streak", g.streak); st.Set("dailyId", WwSave.JI(g.dailyId)); st.Set("dailyDone", WwSave.JI(g.dailyDone)); st.SetInt("dailyChest", g.dailyChest);
+        string db = ""; for (int i = 0; i < 4; i++) { db = db + (i > 0 ? "," : "") + WwSave.D(g.dailyBase[i]); }
+        st.Set("dailyBase", db);
+        st.SetInt("ascended", g.ascended ? 1 : 0); st.SetInt("missSeq", g.missSeq);
+        if (g.needRoot) { st.Set("rootOffer", WwSave.JI(g.rootOffer) + "/" + WwSave.JI(g.rootOfferGrade)); } else { st.Set("rootOffer", ""); }
+        st.Set("savedAt", Convert.ToString(DateTime.GetCurrentUnixMilliseconds() / 1000L));
+        st.Save();
+    }
+    // 返回离线秒数；无存档 -1
+    public static double Load(WwGame g, Store st) {
+        if (st.GetInt("ver", 0) != Ver) { return -1; }
+        g.stage = st.GetInt("stage", 0); g.qi = WwSave.P(st.Get("qi", "0")); g.stones = WwSave.P(st.Get("stones", "0"));
+        WwSave.SI(st.Get("tech", ""), g.tech); g.techPts = st.GetInt("techPts", 0); WwSave.SI(st.Get("bld", ""), g.bld);
+        WwSave.SI(st.Get("herbs", ""), g.herbs); WwSave.SI(st.Get("mats", ""), g.mats); WwSave.SI(st.Get("pills", ""), g.pills);
+        g.bag = new List<WwItem>();
+        string bs = st.Get("bag", "");
+        if (bs != "") { List<string> p = bs.Split(';'); for (int i = 0; i < p.Count; i++) { WwItem it = WwSave.ParseItem(p[i]); if (it != null) { g.bag.Add(it); } } }
+        string es = st.Get("eq", "");
+        if (es != "") { List<string> p = es.Split(';'); for (int i = 0; i < p.Count && i < 4; i++) { g.eq[i] = WwSave.ParseItem(p[i]); } }
+        List<string> bf = st.Get("buffs", "0,0,0").Split(',');
+        if (bf.Count >= 3) { g.rageT = WwSave.P(bf[0]); g.wealthT = WwSave.P(bf[1]); g.injuryT = WwSave.P(bf[2]); }
+        int[] misc = new int[8];
+        misc[7] = -1;
+        WwSave.SI(st.Get("misc", ""), misc);
+        g.breakPills = misc[0]; g.shieldPill = misc[1]; g.marrow = misc[2]; g.root = misc[3]; g.rootGrade = misc[4]; g.zone = misc[5]; g.farming = misc[6] == 1; g.autoPill = misc[7];
+        WwSave.SI(st.Get("kills", ""), g.kills); g.lifeTime = WwSave.P(st.Get("life", "0"));
+        g.dao = st.GetInt("dao", 0); WwSave.SI(st.Get("talent", ""), g.talent); g.rebirths = st.GetInt("rebirths", 0); g.maxStage = st.GetInt("maxStage", 0); g.zoneOpen = st.GetInt("zoneOpen", 1);
+        List<string> sp = st.Get("st", "").Split(',');
+        for (int i = 0; i < sp.Count && i < g.st.Length; i++) { if (sp[i] != "") { g.st[i] = WwSave.P(sp[i]); } }
+        WwSave.SI(st.Get("ach", ""), g.ach); WwSave.SI(st.Get("cleared", ""), g.cleared);
+        WwSave.SI(st.Get("foeSeen", ""), g.foeSeen); WwSave.SI(st.Get("herbSeen", ""), g.herbSeen); WwSave.SI(st.Get("pillSeen", ""), g.pillSeen);
+        WwSave.SI(st.Get("itemSeen", ""), g.itemSeen); WwSave.SI(st.Get("evSeen", ""), g.evSeen); WwSave.SI(st.Get("recipe", ""), g.recipe);
+        g.disc = new List<WwDisciple>();
+        string dsv = st.Get("disc", "");
+        if (dsv != "") {
+            List<string> p = dsv.Split(';');
+            for (int i = 0; i < p.Count; i++) {
+                List<string> f = p[i].Split(',');
+                if (f.Count < 7) { continue; }
+                WwDisciple d = new WwDisciple();
+                d.name = f[0]; d.stars = Convert.ToInt32(f[1]); d.root = Convert.ToInt32(f[2]); d.level = Convert.ToInt32(f[3]);
+                d.exp = WwSave.P(f[4]); d.assign = Convert.ToInt32(f[5]); d.injured = WwSave.P(f[6]);
+                g.disc.Add(d);
+            }
+        }
+        g.miss = new List<WwMission>();
+        string msv = st.Get("miss", "");
+        if (msv != "") {
+            List<string> p = msv.Split(';');
+            for (int i = 0; i < p.Count; i++) {
+                List<string> f = p[i].Split(',');
+                if (f.Count < 14) { continue; }
+                WwMission m = new WwMission();
+                m.id = Convert.ToInt32(f[0]); m.name = Convert.ToInt32(f[1]); m.tier = Convert.ToInt32(f[2]); m.dur = WwSave.P(f[3]); m.left = WwSave.P(f[4]);
+                m.req = WwSave.P(f[5]); m.stones = WwSave.P(f[6]); m.mat = Convert.ToInt32(f[7]); m.matN = Convert.ToInt32(f[8]); m.herb = Convert.ToInt32(f[9]);
+                m.herbN = Convert.ToInt32(f[10]); m.rep = Convert.ToInt32(f[11]); m.running = f[12] == "1";
+                m.team = new List<int>();
+                if (f[13] != "-") { List<string> tp = f[13].Split('|'); for (int k = 0; k < tp.Count; k++) { m.team.Add(Convert.ToInt32(tp[k])); } }
+                g.miss.Add(m);
+            }
+        }
+        g.rep = st.GetInt("rep", 0); g.quest = st.GetInt("quest", 0); g.playTime = WwSave.P(st.Get("play", "0"));
+        g.tokens = st.GetInt("tokens", 3); g.tokenT = WwSave.P(st.Get("tokenT", "0")); g.keys = st.GetInt("keys", 3); WwSave.SI(st.Get("secretBest", ""), g.secretBest);
+        g.day = st.GetInt("day", -1); g.streak = st.GetInt("streak", 0); WwSave.SI(st.Get("dailyId", ""), g.dailyId); WwSave.SI(st.Get("dailyDone", ""), g.dailyDone); g.dailyChest = st.GetInt("dailyChest", 0);
+        List<string> dbs = st.Get("dailyBase", "").Split(',');
+        for (int i = 0; i < dbs.Count && i < 4; i++) { if (dbs[i] != "") { g.dailyBase[i] = WwSave.P(dbs[i]); } }
+        g.ascended = st.GetInt("ascended", 0) == 1; g.missSeq = st.GetInt("missSeq", 0);
+        string ro = st.Get("rootOffer", "");
+        if (ro != "") {
+            List<string> pp = ro.Split('/');
+            g.rootOffer = new int[3]; g.rootOfferGrade = new int[3];
+            WwSave.SI(pp[0], g.rootOffer); if (pp.Count > 1) { WwSave.SI(pp[1], g.rootOfferGrade); }
+            g.needRoot = true;
+        }
+        // 防御：任务丢失时弟子回到空闲
+        for (int i = 0; i < g.disc.Count; i++) {
+            WwDisciple d = g.disc[i];
+            if (d.assign >= 100) {
+                bool found = false;
+                for (int k = 0; k < g.miss.Count; k++) { if (g.miss[k].running && g.miss[k].id == d.assign - 100) { found = true; } }
+                if (!found) { d.assign = -1; }
+            }
+        }
+        if (g.zone >= g.zoneOpen) { g.zone = 0; }
+        g.hp = g.MaxHp();
+        if (g.farming) { g.restT = 1.0; }
+        g.Log(WwL.Fmt(Tr.T("world.114", "读取存档：{0}，继续修行。"), WwData.RealmName(g.stage)), 0xFF8FA6A0);
+        long saved = (long)WwSave.P(st.Get("savedAt", "0"));
+        long now = DateTime.GetCurrentUnixMilliseconds() / 1000L;
+        if (saved <= 0 || now < saved) { return 0; }
+        return (double)(now - saved);
+    }
+    static string Item(WwItem it) {
+        return Convert.ToString(it.slot) + "," + Convert.ToString(it.tier) + "," + Convert.ToString(it.quality) + "," + Convert.ToString(it.refine) + "," + Convert.ToString(it.affix) + "," + Convert.ToString((int)Math.Round(it.affixVal * 10));
+    }
+    static WwItem ParseItem(string s) {
+        if (s == null || s == "" || s == "-") { return null; }
+        List<string> f = s.Split(',');
+        if (f.Count < 6) { return null; }
+        WwItem it = new WwItem();
+        it.slot = Convert.ToInt32(f[0]); it.tier = Convert.ToInt32(f[1]); it.quality = Convert.ToInt32(f[2]); it.refine = Convert.ToInt32(f[3]);
+        it.affix = Convert.ToInt32(f[4]); it.affixVal = Convert.ToInt32(f[5]) / 10.0;
+        return it;
+    }
+    public static string D(double v) {
+        if (v < 0) { return "0"; }
+        if (v < 2000000000.0) { return Convert.ToString((long)Math.Floor(v)); }
+        int e = 0; double m = v;
+        while (m >= 1000000000.0) { m = m / 10.0; e += 1; }
+        return Convert.ToString((long)Math.Floor(m)) + "e" + Convert.ToString(e);
+    }
+    public static double P(string s) {
+        if (s == null || s == "") { return 0; }
+        int e = s.IndexOf("e");
+        if (e > 0) { return (double)Convert.ToInt64(s.Substring(0, e)) * Math.Pow(10, Convert.ToInt32(s.Substring(e + 1))); }
+        return (double)Convert.ToInt64(s);
+    }
+    public static string JI(int[] a) {
+        string s = "";
+        for (int i = 0; i < a.Length; i++) { if (i > 0) { s = s + ","; } s = s + Convert.ToString(a[i]); }
+        return s;
+    }
+    public static void SI(string s, int[] into) {
+        if (s == null || s == "") { return; }
+        List<string> p = s.Split(',');
+        for (int i = 0; i < p.Count && i < into.Length; i++) { if (p[i] != "") { into[i] = Convert.ToInt32(p[i]); } }
+    }
+}

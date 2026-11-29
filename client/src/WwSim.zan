@@ -1,0 +1,216 @@
+using System;
+using System.Collections.Generic;
+using Kit;
+
+// 数值巡检（WW_SIM=1）：机器人按「认真玩家」策略连续游玩，打印成长曲线与里程碑。
+// WW_SIM_HOURS 指定时长（默认 24），WW_SIM_CLICK 指定首小时后的平均点击率（默认 1/秒），WW_SIM_SKILL 小游戏命中率（默认 0.75）。
+public class WwSim {
+    public static double skill = 0.75;
+    static int[] techOrder = new int[] { 0, 6, 12, 0, 6, 12, 1, 7, 2, 8, 13, 14, 4, 9, 3, 10, 15, 16, 5, 11, 17 };
+    static double lastBreakT;
+    static int expDecisions;
+
+    public static void Policy(WwGame g, double now) {
+        if (g.needRoot) {
+            int best = 0;
+            for (int i = 0; i < 3; i++) {
+                int sc = g.rootOfferGrade[i] * 10 + (g.rootOffer[i] == 2 ? 3 : (g.rootOffer[i] == 0 ? 2 : 0));
+                int bs = g.rootOfferGrade[best] * 10 + (g.rootOffer[best] == 2 ? 3 : (g.rootOffer[best] == 0 ? 2 : 0));
+                if (sc > bs) { best = i; }
+            }
+            g.ChooseRoot(best);
+        }
+        // 突破
+        if (g.CanBreak() && !(g.stage >= WwData.MaxStage && g.ascended)) {
+            if (WwData.IsGate(g.stage)) {
+                while (g.breakPills < 2 && g.pills[2] > 0) { g.UsePill(2); }
+                if (WwData.HasTrib(g.stage) && g.shieldPill == 0 && g.pills[3] > 0) { g.UsePill(3); }
+            }
+            int s0 = g.stage;
+            int r = g.Break();
+            if (r == 3) { WwSim.SimTrib(g); }
+            if (g.stage > s0) { WwSim.lastBreakT = now; }
+        }
+        // 功法
+        for (int guard = 0; guard < 40 && g.techPts > 0; guard++) {
+            bool did = false;
+            for (int k = 0; k < WwSim.techOrder.Length && !did; k++) { if (g.LearnTech(WwSim.techOrder[k])) { did = true; } }
+            if (!did) { for (int i = 0; i < 18 && !did; i++) { if (g.LearnTech(i)) { did = true; } } }
+            if (!did) { break; }
+        }
+        // 丹药：用掉增益丹
+        if (g.pills[0] > 0 && g.qi < g.QiCap() * 0.5) { g.UsePill(0); }
+        if (g.pills[4] > 0 && g.rageT <= 0) { g.UsePill(4); }
+        if (g.pills[5] > 0 && g.wealthT <= 0) { g.UsePill(5); }
+        while (g.pills[6] > 0) { g.UsePill(6); }
+        while (g.pills[7] > 0 && g.marrow < 10) { g.UsePill(7); }
+        int[] want = new int[] { 7, 6, 2, 3, 5, 4, 1, 0 };
+        int[] keep = new int[] { 99, 99, 2, 1, 2, 2, 4, 3 };
+        for (int k = 0; k < want.Length; k++) {
+            int p = want[k];
+            if (g.pills[p] < keep[p] && g.CanCraft(p)) { g.Craft(p, WwSim.AlchemyQuality(g)); }
+        }
+        // 洞府：按加权价格买最划算的
+        double[] w = new double[] { 1.0, 1.7, 1.9, 2.2, 1.8, 1.2, 2.5, 3.0 };
+        for (int guard = 0; guard < 20; guard++) {
+            int best = -1; double bc = 1e300;
+            for (int i = 0; i < 8; i++) {
+                if (!g.BldOpen(i) || g.bld[i] >= WwData.BldMax[i]) { continue; }
+                double c = g.BldCost(i) * w[i];
+                if (c < bc) { bc = c; best = i; }
+            }
+            if (best < 0 || g.stones < g.BldCost(best)) { break; }
+            g.Upgrade(best);
+        }
+        // 法宝
+        int topTier = g.ForgeCap();
+        for (int s = 0; s < 4; s++) {
+            WwItem cur = g.eq[s];
+            if (topTier >= 0 && (cur == null || cur.tier < topTier) && g.ForgeOk(topTier) && g.bag.Count < 16) { g.Forge(s, topTier); }
+        }
+        for (int i = g.bag.Count - 1; i >= 0; i--) {
+            WwItem it = g.bag[i];
+            WwItem cur = g.eq[it.slot];
+            if (cur == null || it.Score() > cur.Score()) { g.Equip(i); } else { g.DismantleBag(i); }
+        }
+        for (int i = g.bag.Count - 1; i >= 0; i--) { g.DismantleBag(i); }
+        for (int s = 0; s < 4; s++) { if (g.eq[s] != null && g.eq[s].refine < 10) { g.Refine(g.eq[s]); } }
+        // 宗门
+        if (g.stage >= 4) {
+            if (g.disc.Count < g.DiscCap() && g.stones > WwWorld.RecruitCost(g) * 3) { WwWorld.Recruit(g); }
+            int[] slots = new int[] { 0, 1, 3, 2 };
+            for (int k = 0; k < slots.Length; k++) {
+                if (g.DiscAt(slots[k]) == null) {
+                    for (int i = 0; i < g.disc.Count; i++) { if (g.disc[i].assign == -1 && g.disc[i].injured <= 0) { WwWorld.Assign(g, i, slots[k]); g.autoPill = 1; break; } }
+                }
+            }
+            for (int mi = 0; mi < g.miss.Count; mi++) {
+                WwMission m = g.miss[mi];
+                if (m.running) { continue; }
+                List<int> team = new List<int>();
+                for (int i = 0; i < g.disc.Count && team.Count < 3; i++) {
+                    if (g.disc[i].assign == -1 && g.disc[i].injured <= 0) {
+                        team.Add(i);
+                        if (WwWorld.Chance(g, m, WwWorld.TeamPower(g, team)) >= 0.7) { break; }
+                    }
+                }
+                if (team.Count > 0 && WwWorld.Chance(g, m, WwWorld.TeamPower(g, team)) >= 0.6) { WwWorld.Dispatch(g, mi, team); }
+            }
+        }
+        // 天赋
+        for (int guard = 0; guard < 50; guard++) {
+            int best = -1; double bc = 1e300;
+            double[] tw = new double[] { 1.0, 1.6, 1.6, 2.0, 1.4, 1.1, 1.3, 2.5, 2.2, 3.0, 1.1, 2.0, 3.0, 2.6, 2.2 };
+            for (int i = 0; i < 15; i++) {
+                if (!g.TalentOk(i) || g.talent[i] >= WwData.TalentMax[i]) { continue; }
+                double c = WwData.TalentCost(i, g.talent[i]) * tw[i];
+                if (c < bc) { bc = c; best = i; }
+            }
+            if (best < 0 || !g.BuyTalent(best)) { break; }
+        }
+        // 探索 / 秘境 / 清剿
+        if (g.expActive) { WwSim.ExpStep(g); return; }
+        if (g.secActive) { return; }
+        if (g.keys > 0) {
+            for (int k = 2; k >= 0; k--) {
+                if (WwWorld.SecOpen(g, k)) { g.secAuto = true; WwWorld.SecStart(g, k); return; }
+            }
+        }
+        int ez = -1;
+        for (int z = 0; z < g.zoneOpen; z++) { if (g.Power() >= g.FoePower(z, 2) * 0.75) { ez = z; } }
+        if (g.tokens > 0 && ez >= 0) { WwWorld.ExpStart(g, ez); return; }
+        int fz = 0;
+        for (int z = 0; z < g.zoneOpen; z++) { if (g.Power() >= g.FoePower(z, 0) * 0.9) { fz = z; } }
+        if (g.kills[fz] >= 15 && fz + 1 >= g.zoneOpen && g.Power() >= g.FoePower(fz, 2) * 0.85 && !g.bossFight) { g.StartFarm(fz, true); }
+        else if (!g.farming || (g.zone != fz && !g.bossFight)) { g.StartFarm(fz, false); }
+    }
+    static void ExpStep(WwGame g) {
+        if (g.expPhase == 2) { int k = g.rng.Range(100) < 70 ? 0 : 1; WwWorld.EvChoose(g, k); return; }
+        if (g.expPhase != 0) { return; }
+        // 气血不足时撤退
+        if (g.hp < g.MaxHp() * 0.3 && g.nodes[g.expCur].row >= 3) { WwWorld.ExpEnd(g, false, true); return; }
+        List<int> ls = g.nodes[g.expCur].links;
+        int pick = ls[0];
+        int bestScore = -99;
+        for (int i = 0; i < ls.Count; i++) {
+            int t = g.nodes[ls[i]].type;
+            int sc = t == 4 ? (g.hp < g.MaxHp() * 0.6 ? 9 : 1) : (t == 3 ? 6 : (t == 2 ? 5 : (t == 5 ? (g.hp > g.MaxHp() * 0.8 ? 4 : 0) : 3)));
+            if (sc > bestScore) { bestScore = sc; pick = ls[i]; }
+        }
+        WwWorld.ExpGo(g, pick);
+    }
+    public static int AlchemyQuality(WwGame g) {
+        // 小游戏：命中率 = skill，区间越宽越容易
+        double sc = WwSim.skill * (0.8 + g.AlchemyBand());
+        if (sc >= 0.9) { return 4; }
+        if (sc >= 0.75) { return 3; }
+        if (sc >= 0.55) { return 2; }
+        return 1;
+    }
+    public static void SimTrib(WwGame g) {
+        double sh = g.Shield();
+        int n = g.TribBolts(); double d = g.TribDmg();
+        bool perfect = true;
+        for (int i = 0; i < n; i++) {
+            double dm = i == n - 1 ? d * 1.8 : d;
+            if (g.rng.Unit() > WwSim.skill) { sh -= dm; perfect = false; }
+        }
+        g.FinishTrib(sh > 0, perfect);
+    }
+
+    public static void Run() {
+        string hs = Environment.GetEnvironmentVariable("WW_SIM_HOURS");
+        double hours = hs != null && hs != "" ? Convert.ToDouble(hs) : 24;
+        string cs = Environment.GetEnvironmentVariable("WW_SIM_CLICK");
+        double clickLate = cs != null && cs != "" ? Convert.ToDouble(cs) : 0.3;
+        string ks = Environment.GetEnvironmentVariable("WW_SIM_SKILL");
+        if (ks != null && ks != "") { WwSim.skill = Convert.ToDouble(ks); }
+        WwGame g = new WwGame(4242);
+        g.dayOverride = 20000;
+        g.OfferRoots();
+        double t = 0; double clickAcc = 0; double nextRep = 60; double polT = 0;
+        int lastStage = -1; int lastReb = 0; double lifeStart = 0;
+        int[] realmAt = new int[10]; for (int i = 0; i < 10; i++) { realmAt[i] = -1; }
+        Console.WriteLine("== 云阶问道 数值巡检：" + Convert.ToString((int)hours) + " 小时，前 10 分钟 3 击/秒、首小时 1 击/秒，之后 " + WwData.Dec(clickLate) + " 击/秒，小游戏命中 " + WwData.Pct(WwSim.skill) + " ==");
+        double dt = 0.1;
+        while (t < hours * 3600) {
+            g.dayOverride = 20000 + (int)(t / (3 * 3600));   // 每 3 小时游玩算作新的一天
+            double cr = t < 600 ? 3.0 : (t < 3600 ? 1.0 : clickLate);
+            clickAcc += dt * cr;
+            while (clickAcc >= 1) { if (!g.tribActive) { g.Click(); } clickAcc -= 1; }
+            polT += dt;
+            if (polT >= 1.0) { polT = 0; WwSim.Policy(g, t); }
+            g.Tick(dt);
+            g.events.Clear();
+            t += dt;
+            int r = g.maxStage / 4;
+            if (realmAt[r] < 0) { realmAt[r] = (int)t; }
+            // 轮回判定：元婴后连续 20 分钟没有突破
+            if (g.CanRebirth() && !g.expActive && !g.secActive && (t - WwSim.lastBreakT > 1200 || g.ascended)) {
+                Console.WriteLine(WwSim.Stamp(t) + "  ★ 第 " + Convert.ToString(g.rebirths + 1) + " 次轮回：本世 " + WwData.RealmName(g.stage) + "，用时 " + WwData.Dur(t - lifeStart) + "，道心 +" + Convert.ToString(g.RebirthGain()));
+                g.Rebirth();
+                lifeStart = t; WwSim.lastBreakT = t;
+            }
+            if (t >= nextRep) {
+                nextRep += t < 1800 ? 300 : (t < 7200 ? 900 : 1800);
+                Console.WriteLine(WwSim.Stamp(t) + "  " + WwData.RealmName(g.stage) + "  最高 " + WwData.RealmName(g.maxStage) + "  灵气/秒 " + WwData.N(g.QiRate()) + "  战力 " + WwData.N(g.Power()) + "  灵石 " + WwData.N(g.stones)
+                    + "  地域 " + Convert.ToString(g.zoneOpen) + "  洞府 " + WwSave.JI(g.bld) + "  法宝 " + WwSim.Gear(g) + "  弟子 " + Convert.ToString(g.disc.Count) + "  秘境 " + WwSave.JI(g.secretBest)
+                    + "  道心 " + Convert.ToString(g.dao) + "/天赋 " + Convert.ToString((int)g.st[WwData.STalentLv]) + "  成就 " + Convert.ToString(g.AchCount()) + "  图鉴 " + Convert.ToString((int)g.st[WwData.SCodex]) + "%");
+            }
+        }
+        Console.WriteLine("== 里程碑（首次达到大境界的游玩时间）==");
+        for (int i = 0; i < 10; i++) { Console.WriteLine("  " + WwData.Big[i] + "：" + (realmAt[i] < 0 ? "未达到" : WwData.Dur(realmAt[i]))); }
+        Console.WriteLine("== 统计 ==  轮回 " + Convert.ToString(g.rebirths) + "  胜场 " + WwData.N(g.st[WwData.SWins]) + "  炼丹 " + WwData.N(g.st[WwData.SCrafts]) + "  探索 " + WwData.N(g.st[WwData.SExped])
+            + "  奇遇 " + WwData.N(g.st[WwData.SEvent]) + "  任务 " + WwData.N(g.st[WwData.SMission]) + "  突破失败 " + WwData.N(g.st[WwData.SFail]) + "  成就 " + Convert.ToString(g.AchCount()) + "/" + Convert.ToString(WwData.Ach.Length)
+            + "  图鉴 " + Convert.ToString(g.CodexCount()) + "/" + Convert.ToString(WwGame.CodexTotal) + "  飞升 " + (g.st[WwData.SAscend] > 0 ? "是" : "否"));
+    }
+    static string Gear(WwGame g) {
+        string s = "";
+        for (int i = 0; i < 4; i++) { s = s + (g.eq[i] == null ? "-" : Convert.ToString(g.eq[i].tier) + "+" + Convert.ToString(g.eq[i].refine)) + (i < 3 ? "/" : ""); }
+        return s;
+    }
+    static string Stamp(double t) {
+        int m = (int)(t / 60);
+        return "[" + (m / 60 < 10 ? "0" : "") + Convert.ToString(m / 60) + "h" + (m % 60 < 10 ? "0" : "") + Convert.ToString(m % 60) + "]";
+    }
+}

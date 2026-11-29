@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Kit;
+
+// 多语言排版辅助：按钮字号自适应、按语言断行的提示框、外文印章、限宽单行文字。
+public class WwUi {
+    public static bool Btn(double x, double y, double w, double h, string label, int col, bool en, double size) {
+        double f = Tr.Fit(label, w - 14, size, 10);
+        return Ui.Button(x, y, w, h, WwUi.Clip(label, w - 10, f), col, en, f);
+    }
+    public static void BtnArt(double x, double y, double w, double h, string label, int col, bool en, bool hov, double size) {
+        double f = Tr.Fit(label, w - 14, size, 10);
+        Ui.ButtonArt(x, y, w, h, WwUi.Clip(label, w - 10, f), col, en, hov, f);
+    }
+    // 限宽单行文字：超宽先缩字号
+    public static void TL(double x, double cy, string s, int col, double size, bool bold, double maxW) { double f = Tr.Fit(s, maxW, size, 9); G.TextL(x, cy, WwUi.Clip(s, maxW, f), col, f, bold); }
+    public static void TC(double cx, double cy, string s, int col, double size, bool bold, double maxW) { double f = Tr.Fit(s, maxW, size, 9); G.TextC(cx, cy, WwUi.Clip(s, maxW, f), col, f, bold); }
+    public static void TR(double rx, double cy, string s, int col, double size, bool bold, double maxW) { double f = Tr.Fit(s, maxW, size, 9); G.TextR(rx, cy, WwUi.Clip(s, maxW, f), col, f, bold); }
+    public static double Size(string s, double maxW, double size) { return Tr.Fit(s, maxW, size, 9); }
+    // 最小字号仍放不下时截断加省略号（兜底，保证不越界）
+    public static string Clip(string s, double maxW, double fs) {
+        if (G.Measure(s, fs) <= maxW) { return s; }
+        List<string> cs = Txt.Chars(s);
+        int n = cs.Count;
+        while (n > 1) {
+            n = n - 1;
+            string t = "";
+            for (int i = 0; i < n; i++) { t = t + cs[i]; }
+            t = t + "…";
+            if (G.Measure(t, fs) <= maxW) { return t; }
+        }
+        return "…";
+    }
+
+    // 太极式徽记（外文界面替代顶栏小印章）
+    public static void Emblem(double cx, double cy, double r) {
+        G.Circle(cx, cy, r + 3, 0xFF8A1A14);
+        G.Circle(cx, cy, r, 0xFFD3261E);
+        G.Ring(cx, cy, r - 3, 0xFFFFE9D6, 1.5);
+        G.Circle(cx, cy - r * 0.32, r * 0.22, 0xFFFFE9D6);
+        G.Circle(cx, cy + r * 0.32, r * 0.22, 0xFF8A1A14);
+        G.Line(cx - r * 0.6, cy, cx + r * 0.6, cy, 0x80FFE9D6, 1.2);
+    }
+    // 居中的多行短文字（最多 maxLines 行，先换行再缩字号）
+    public static void Lines(double cx, double cy, string s, int col, double size, double maxW, int maxLines) {
+        double fs = size;
+        List<string> ls = Tr.Wrap(s, maxW, fs);
+        while ((ls.Count > maxLines || WwUi.Widest(ls, fs) > maxW) && fs > 8) { fs = fs - 1; ls = Tr.Wrap(s, maxW, fs); }
+        if (ls.Count == 1) { G.TextC(cx, cy, ls[0], col, fs, true); return; }
+        double lh = fs + 2;
+        double y0 = cy - (ls.Count - 1) * lh / 2;
+        for (int i = 0; i < ls.Count && i < maxLines; i++) { G.TextC(cx, y0 + i * lh, ls[i], col, fs, true); }
+    }
+    static double Widest(List<string> ls, double fs) { double m = 0; for (int i = 0; i < ls.Count; i++) { double w = G.Measure(ls[i], fs); if (w > m) { m = w; } } return m; }
+    // 替代 Ui.DrawTip：按语言断行（拉丁语按词），高度按实际行数计算
+    public static void DrawTip() {
+        if (Ui.tipTitle == null) { return; }
+        double w = 280;
+        List<string> ls = Tr.Wrap(Ui.tipBody == null ? "" : Ui.tipBody, w - 24, 14);
+        double h = 46 + ls.Count * 19;
+        double x = Math.Max(8, Math.Min(G.W - w - 8, Ui.tipX));
+        double y = Ui.tipY;
+        if (y + h > G.H - 8) { y = G.H - 8 - h; }
+        if (y < 8) { y = 8; }
+        G.Shadow(x, y + 4, w, h, 10, 14, 0xC0000000);
+        G.RRect(x, y, w, h, 10, 0xF50E1A1C);
+        G.RStroke(x, y, w, h, 10, 0xFF9C7A3A, 1.5);
+        G.TextL(x + 12, y + 20, Ui.tipTitle, 0xFFFFE7A8, Tr.Fit(Ui.tipTitle, w - 24, 17, 11), true);
+        double yy = y + 36;
+        for (int i = 0; i < ls.Count; i++) { G.Text(x + 12, yy, ls[i], 0xFFF0E4CC, 14, false); yy += 19; }
+    }
+
+    static bool SealCjk(string text) {
+        int n = Txt.Count(text);
+        return (n == 2 || n == 4) && (Tr.Code() == "zh-Hans" || Tr.Code() == "zh-Hant" || Tr.Code() == "ja" || Tr.Code() == "ko");
+    }
+    public static void Seal(double cx, double cy, double size, double alpha, string text) {
+        if (WwUi.SealCjk(text)) { Ui.Seal(cx, cy, size, alpha, text); return; }
+        int red = G.A(0xFFD3261E, alpha);
+        double w = Math.Max(size, Math.Min(size * 2.0, G.Measure(text, size * 0.3) + size * 0.4));
+        G.RRect(cx - w / 2, cy - size / 2, w, size, size * 0.08, red);
+        G.RStroke(cx - w / 2 + size * 0.07, cy - size / 2 + size * 0.07, w - size * 0.14, size * 0.86, size * 0.05, G.A(0xFFFFE9D6, alpha), size * 0.035);
+        WwUi.Lines(cx, cy, text, G.A(0xFFFFEFE0, alpha), size * 0.32, w - size * 0.3, 2);
+    }
+    public static void SealStamp(double cx, double cy, double size, double t, double angle, string text) {
+        if (WwUi.SealCjk(text)) { Ui.SealStamp(cx, cy, size, t, angle, text); return; }
+        double sc = t < 0.18 ? 2.6 - 1.6 * Ease.OutCubic(t / 0.18) : 1.0;
+        double a = t < 0.18 ? t / 0.18 : 1.0;
+        double bw = size * 2.6;
+        if (G.PushBox(cx, cy, bw, size + 10, sc, angle, a)) {
+            WwUi.Seal(bw / 2, (size + 10) / 2, size, 1, text);
+            G.PopBox();
+        }
+    }
+}
