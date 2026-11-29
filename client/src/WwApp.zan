@@ -381,7 +381,7 @@ public class WwApp : IGuiHostLoop {
             G.TextC(643, 194, title, G.A(0xA0000000, a), fs, true);
             G.TextC(640, 190, title, G.A(0xFFF4ECD8, a), fs, true);
             WwInk.Brush(640 - 220 * a, 236, 640 + 220 * a, 236, 4, G.A(0xFFF2CE73, 0.6 * a));
-            G.TextC(640, 380, Tr.T("title.sub", "修仙放置 · 水墨长卷"), G.A(0xFFE8E0C8, Ease.Clamp01(t - 0.6)), 22, false);
+            WwUi.TC(640, 380, Tr.T("title.sub", "修仙放置 · 水墨长卷"), G.A(0xFFE8E0C8, Ease.Clamp01(t - 0.6)), 22, false, 900);
             WwUi.Seal(640, 446, 52, Ease.Clamp01(t - 1.0), Tr.T("ui.040", "问心"));
         }
         double sa = Ease.Clamp01(t - 0.8);
@@ -393,7 +393,7 @@ public class WwApp : IGuiHostLoop {
         if (this.hasSave) {
             int st = this.store.GetInt("stage", 0);
             if (WwUi.Btn(530, by, 220, 56, Tr.T("ui.045", "继续修行"), 0xFF2F8A74, true, 22)) { this.Begin(false); return; }
-            G.TextC(640, by + 72, WwL.Fmt(Tr.T("ui.046", "存档：{0} · 第 {1} 世 · 道心 {2}"), WwData.RealmName(st), Convert.ToString(this.store.GetInt("rebirths", 0) + 1), Convert.ToString(this.store.GetInt("dao", 0))), WwArt.Dim, 15, false);
+            WwUi.TC(640, by + 72, WwL.Fmt(Tr.T("ui.046", "存档：{0} · 第 {1} 世 · 道心 {2}"), WwData.RealmName(st), Convert.ToString(this.store.GetInt("rebirths", 0) + 1), Convert.ToString(this.store.GetInt("dao", 0))), WwArt.Dim, 15, false, 640);
             if (WwUi.Btn(440, by + 92, 130, 42, this.newArm > 0 ? Tr.T("ui.047", "再点确认") : Tr.T("ui.048", "新的修行"), this.newArm > 0 ? 0xFF9A3A32 : 0xFF4A4F52, true, 16)) {
                 if (this.newArm > 0) { this.Begin(true); this.newArm = 0; return; } else { this.newArm = 3; this.Toast(Tr.T("ui.049", "将清空现有存档：3 秒内再点一次确认")); }
             }
@@ -401,11 +401,11 @@ public class WwApp : IGuiHostLoop {
             if (WwUi.Btn(710, by + 92, 130, 42, Tr.T("ui.051", "退出"), 0xFF3E4648, true, 16)) { this.wantQuit = true; }
         } else {
             if (WwUi.Btn(530, by, 220, 56, Tr.T("ui.052", "踏上云阶"), 0xFF2F8A74, true, 22)) { this.Begin(true); return; }
-            G.TextC(640, by + 72, Tr.T("ui.053", "空格 运功 · B 突破 · 1-8 页签 · M 静音 · Esc 菜单"), WwArt.Dim, 15, false);
+            WwUi.TC(640, by + 72, Tr.T("ui.053", "空格 运功 · B 突破 · 1-8 页签 · M 静音 · Esc 菜单"), WwArt.Dim, 15, false, 720);
             if (WwUi.Btn(505, by + 92, 130, 42, Tr.T("ui.050", "设置"), 0xFF3E5A5E, true, 16)) { this.modal = 1; }
             if (WwUi.Btn(645, by + 92, 130, 42, Tr.T("ui.051", "退出"), 0xFF3E4648, true, 16)) { this.wantQuit = true; }
         }
-        G.TextR(1264, 704, WwL.Fmt(Tr.T("ui.054", "云阶问道 {0} · 全部画面与声音均为程序生成"), Version), 0x708FA6A0, 13, false);
+        WwUi.TR(1264, 704, WwL.Fmt(Tr.T("ui.054", "云阶问道 {0} · 全部画面与声音均为程序生成"), Version), 0x708FA6A0, 13, false, 700);
         Ui.Toast(640, 470, this.toast, this.toastT);
     }
 
@@ -416,7 +416,7 @@ public class WwApp : IGuiHostLoop {
         if (Tr.CharWrap() && Tr.Code() != "th") { WwUi.Seal(40, 32, 40, 1, Tr.T("ui.055", "问道")); } else { WwUi.Emblem(40, 32, 18); }
         WwUi.TL(70, 22, Tr.T("ui.056", "云阶问道"), WwArt.Paper, 21, true, 140);
         WwUi.TL(70, 45, WwL.Fmt(Tr.T("ui.057", "第 {0} 世 · {1}{2}"), Convert.ToString(g.rebirths + 1), WwL.RootGrade(g.rootGrade), WwL.Root(g.root)), WwArt.Dim, 13, false, 144);
-        this.Stat(222, Tr.T("ui.058", "境界"), WwL.Big(g.stage / 4), WwArt.TierColor(g.stage / 4), 134);
+        this.Stat(222, Tr.T("ui.058", "境界"), WwL.Big(g.stage / 4), WwArt.TierColor(g.stage / 4), 128);
         this.Stat(362, Tr.T("ui.059", "战力"), WwData.N(g.Power()), 0xFFFFB27A, 100);
         this.Stat(470, Tr.T("ui.060", "灵石"), WwData.N(this.stoneShown), WwArt.Gold, 100);
         this.Stat(578, Tr.T("ui.061", "道心"), Convert.ToString(g.dao), 0xFFE2B8FF, 80);
@@ -445,7 +445,7 @@ public class WwApp : IGuiHostLoop {
         int tc = WwArt.TierColor(g.stage / 4);
         WwInk.RootBadge(g.root, g.rootGrade, 46, 108, 15, this.time);
         if (Ui.Hit(28, 90, 36, 36)) { Ui.Tip(28, 132, Tr.F("root.full", "{0}{1}", WwL.RootGrade(g.rootGrade), WwL.Root(g.root)), WwL.RootDesc(g.root).Replace("{0}", WwData.Pct(WwData.RootPct(g.rootGrade))).Replace("{1}", WwData.Pct(WwData.RootPct(g.rootGrade) * 0.5))); }
-        WwUi.TC(FigX, 108, WwData.RealmName(g.stage), tc, 25, true, 228);
+        WwUi.TC(FigX - 4, 108, WwData.RealmName(g.stage), tc, 25, true, 196);
         G.TextR(LX + LW - 18, 108, Convert.ToString(g.stage + 1) + "/40", WwArt.Dim, 13, false);
         WwArt.Cultivator(FigX, FigY, 0.92, this.time, frac, g.stage / 4, this.clickPulse);
         for (int i = 0; i < 12; i++) {
@@ -505,8 +505,8 @@ public class WwApp : IGuiHostLoop {
             G.RRect(px, py, 66, 80, 10, hov ? 0xFF1E3A3C : 0xFF122326);
             G.RStroke(px, py, 66, 80, 10, G.A(WwData.PillColor[p], hov ? 0.7 : 0.3), 1);
             WwArt.PillIcon(p, px + 33, py + 24, 1.0, this.time);
-            WwUi.Lines(px + 33, py + 50, WwL.Pill(p), WwArt.Paper, 12, 62, 2);
-            G.TextC(px + 33, py + 67, "×" + Convert.ToString(g.pills[p]), g.pills[p] > 0 ? WwData.PillColor[p] : 0xFF4F5F5C, 12, true);
+            if (Tr.Code() == "th") { WwUi.TC(px + 33, py + 50, WwL.Pill(p), WwArt.Paper, 12, true, 62); } else { WwUi.LinesH(px + 33, py + 50, WwL.Pill(p), WwArt.Paper, 12, 62, 3, 30); }
+            G.TextC(px + 33, py + 70, "×" + Convert.ToString(g.pills[p]), g.pills[p] > 0 ? WwData.PillColor[p] : 0xFF4F5F5C, 12, true);
             if (hov) { Ui.Tip(px, py - 110, WwL.Fmt(Tr.T("ui.098", "{0}（点击服用）"), WwL.Pill(p)), WwL.PillDesc(p)); }
             if (Ui.Click(px, py, 66, 80)) {
                 if (g.pills[p] <= 0) { this.Toast(WwL.Fmt(Tr.T("ui.099", "没有{0}，去丹房炼制"), WwL.Pill(p))); } else { g.UsePill(p); }
@@ -538,15 +538,15 @@ public class WwApp : IGuiHostLoop {
             double cnt = g.QuestCount(); int need = WwData.QNeed[q]; int kind = WwData.QKind[q];
             string prog = kind == 1 ? (cnt >= need ? Tr.T("ui.101", "已达成") : WwL.Fmt(Tr.T("ui.102", "当前 {0}"), WwData.RealmName((int)cnt))) : WwData.N(Math.Min(cnt, need)) + " / " + Convert.ToString(need);
             WwArt.Bar(x, ny + 6, w, 8, cnt / need, 0xFFB8862E, 0xFFFFE08A);
-            WwUi.TL(x, ny + 28, prog, WwArt.Dim, 12, false, w * 0.45);
-            if (WwData.QStones[q] > 0) { WwUi.TR(x + w, ny + 28, WwL.Fmt(Tr.T("ui.103", "奖励 {0} 灵石"), WwData.N(WwData.QStones[q])), WwArt.Gold, 12, false, w * 0.55); }
+            WwUi.TL(x, ny + 28, prog, WwArt.Dim, 12, false, w * 0.3);
+            if (WwData.QStones[q] > 0) { WwUi.TR(x + w, ny + 28, WwL.Fmt(Tr.T("ui.103", "奖励 {0} 灵石"), WwData.N(WwData.QStones[q])), WwArt.Gold, 12, false, w * 0.68); }
         } else {
             WwArt.Wrap(x, y + 4, w, Tr.T("ui.104", "指引已全部完成。冲击更高境界、闯秘境深处，或轮回积累道心，终有一日白日飞升。"), WwArt.Paper, 13, 18);
         }
         double dy = RY + 214;
         G.Rect(RX + 12, dy - 14, RW - 24, 1, 0x403C6A62);
-        WwArt.Title(x, dy + 4, Tr.T("ui.105", "今日功课"));
-        WwUi.TR(x + w, dy + 4, WwL.Fmt(Tr.T("ui.106", "连续 {0} 天"), Convert.ToString(g.streak)), WwArt.Dim, 12, false, 64);
+        WwArt.Title(x, dy + 4, Tr.T("ui.105", "今日功课"), w - 92);
+        WwUi.TR(x + w, dy + 4, WwL.Fmt(Tr.T("ui.106", "连续 {0} 天"), Convert.ToString(g.streak)), WwArt.Dim, 12, false, 84);
         for (int k = 0; k < 4; k++) {
             int id = g.dailyId[k];
             double ry = dy + 30 + k * 24;
@@ -554,7 +554,7 @@ public class WwApp : IGuiHostLoop {
             G.RRect(x, ry - 7, 14, 14, 3, done ? 0xFF3FB89A : 0xFF0A1416);
             G.RStroke(x, ry - 7, 14, 14, 3, 0x803C6A62, 1);
             if (done) { G.Line(x + 3, ry, x + 6, ry + 4, 0xFFFFFFFF, 2); G.Line(x + 6, ry + 4, x + 11, ry - 4, 0xFFFFFFFF, 2); }
-            WwUi.TL(x + 20, ry, WwL.Daily(id), done ? 0xFF6F8A84 : WwArt.Paper, 12, false, w - 72);
+            WwUi.LinesL(x + 20, ry, WwL.Daily(id), done ? 0xFF6F8A84 : WwArt.Paper, 12, w - 72, 2, false);
             double pr = Math.Min(g.DailyProg(k), WwData.DailyNeed[id]);
             WwUi.TR(x + w, ry, done ? Tr.T("ui.107", "完成") : WwData.N(Math.Max(0, pr)) + "/" + Convert.ToString(WwData.DailyNeed[id]), done ? 0xFF6FCFA0 : WwArt.Dim, 12, false, 50);
         }
@@ -607,10 +607,12 @@ public class WwApp : IGuiHostLoop {
         G.Rect(-G.ox, 250, G.stageW, 2, G.A(WwArt.Gold, a * 0.7));
         G.Rect(-G.ox, 388, G.stageW, 2, G.A(WwArt.Gold, a * 0.7));
         WwInk.Brush(300, 374, 300 + 680 * Ease.OutCubic(t / 0.6), 374, 5, G.A(WwArt.Gold, a * 0.3));
-        G.TextC(640 + 3, 306 + 3, this.bigText, G.A(0xFF000000, a * 0.7), 50 * sc, true);
-        G.TextC(640, 306, this.bigText, G.A(WwArt.Gold, a), 50 * sc, true);
-        G.TextC(640, 356, this.bigSub, G.A(WwArt.Paper, a), 18, false);
-        if (this.bigSeal != null) { WwUi.SealStamp(990, 318, 70, t, -12, this.bigSeal); }
+        bool cjkSeal = Tr.CharWrap() && Tr.Code() != "th";
+        double bfs = Tr.Fit(this.bigText, cjkSeal ? 900 : 760, 50, 22) * sc;
+        G.TextC(640 + 3, 306 + 3, this.bigText, G.A(0xFF000000, a * 0.7), bfs, true);
+        G.TextC(640, 306, this.bigText, G.A(WwArt.Gold, a), bfs, true);
+        WwUi.TC(640, 356, this.bigSub, G.A(WwArt.Paper, a), 18, false, 1100);
+        if (this.bigSeal != null) { WwUi.SealStamp(cjkSeal ? 990 : 1150, cjkSeal ? 318 : 312, cjkSeal ? 70 : 60, t, -12, this.bigSeal); }
     }
 
     public void Stop(GuiHost h) { if (this.screen == 1) { this.Save(); } }

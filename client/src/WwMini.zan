@@ -118,7 +118,7 @@ public class WwTrib {
         // HUD
         G.RGrad(-G.ox, 0, G.stageW, 70, 0, 0xE0100A18, 0x80100A18);
         WwUi.TC(640, 24, this.ascend ? Tr.T("mini.004", "最终天劫 · 飞升") : WwL.Fmt(Tr.T("mini.005", "天劫 · {0} → {1}"), WwData.RealmName(g.stage), WwData.RealmName(g.stage + 1)), 0xFFE8D8FF, 22, true, 600);
-        WwUi.TL(330, 52, Tr.T("mini.006", "道基"), 0xFFC8B8FF, 14, true, 40);
+        WwUi.TR(364, 52, Tr.T("mini.006", "道基"), 0xFFC8B8FF, 14, true, 150);
         WwArt.Bar(372, 44, 400, 14, sf, 0xFF6A5AC8, 0xFFC8B8FF);
         WwUi.TL(782, 52, WwData.N(Math.Max(0, this.shield)) + " / " + WwData.N(this.shieldMax), 0xFFC8B8FF, 13, false, 140);
         WwUi.TR(1250, 52, WwL.Fmt(Tr.T("mini.007", "天雷 {0} / {1}"), Convert.ToString(this.resolved), Convert.ToString(this.total)), 0xFFE8D8FF, 15, true, 200);
@@ -215,7 +215,7 @@ public class WwAlch {
         // 进度
         double fr = Math.Min(1, this.t / this.dur);
         WwArt.Bar(WwTabs.X0 + 40, WwTabs.Y0 + 56, 360, 12, fr, 0xFFB0542E, 0xFFFFC080);
-        WwUi.TL(WwTabs.X0 + 410, WwTabs.Y0 + 62, WwL.Fmt(Tr.T("mini.025", "{0} 息"), WwData.Dec(Math.Max(0, this.dur - this.t))), WwArt.Paper, 14, true, 120);
+        WwUi.TL(WwTabs.X0 + 410, WwTabs.Y0 + 62, WwL.Fmt(Tr.T("mini.025", "{0} 息"), WwData.Dec(Math.Max(0, this.dur - this.t))), WwArt.Paper, 14, true, 56);
         string[] qn = new string[] { Tr.T("mini.026", "废丹"), Tr.T("mini.027", "下品 ×1"), Tr.T("mini.028", "中品 ×2"), Tr.T("mini.029", "上品 ×3"), Tr.T("mini.030", "极品 ×4") };
         int pq = WwAlch.QualityOf(this.Score());
         WwUi.TL(WwTabs.X0 + 40, WwTabs.Y0 + 92, WwL.Fmt(Tr.T("mini.031", "在区间内 {0} · 预计 {1}"), WwData.Pct(this.Score()), qn[pq]), pq >= 3 ? WwArt.Gold : WwArt.Paper, 15, true, 420);

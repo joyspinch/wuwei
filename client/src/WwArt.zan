@@ -36,7 +36,7 @@ public class WwArt {
     }
     // 自动换行（避头点：标点不落在行首）
     public static double Wrap(double x, double y, double maxW, string s, int col, double size, double lineH) {
-        if (!Tr.CharWrap() || Tr.Code() == "th") { return Tr.TextWrap(x, y, maxW, s, col, size, lineH); }
+        if (!Tr.CharWrap() || Tr.Code() == "th") { return WwUi.TextWrap(x, y, maxW, s, col, size, lineH); }
         string line = "";
         double yy = y;
         List<string> chars = Txt.Chars(s);
@@ -114,8 +114,9 @@ public class WwArt {
         G.Ring(cx, cy, 4, 0x806FB8A8, 1.2);
         G.Circle(cx, cy, 1.5, 0x906FB8A8);
     }
-    public static void Title(double x, double y, string s) {
-        double fs = Tr.Fit(s, 150, 19, 12);
+    public static void Title(double x, double y, string s) { WwArt.Title(x, y, s, 150); }
+    public static void Title(double x, double y, string s, double maxW) {
+        double fs = Tr.Fit(s, maxW * 0.93, 19, 11);
         G.TextL(x, y, s, WwArt.Gold, fs, true);
         G.Rect(x, y + 15, G.Measure(s, fs), 2, 0x60F2CE73);
     }

@@ -79,8 +79,8 @@ public class WwModals {
             Tr.T("dlg.008", "空格 运功（天劫中化解雷印、炼丹时添柴）"), Tr.T("dlg.009", "B 突破 / 渡劫      1–8 切换页签"), Tr.T("dlg.010", "Esc 菜单 / 关闭弹窗      M 静音"),
             Tr.T("dlg.f11", "F11 切换全屏"), Tr.T("dlg.011", "鼠标悬停任意数值与图标可查看说明") };
         double ky = y + 292;
-        for (int i = 0; i < keys.Length; i++) { ky = Tr.TextWrap(lx, ky - 8, lw, keys[i], WwArt.Paper, 14, 20) + 4; }
-        Tr.TextWrap(lx, ky + 4, lw, Tr.T("dlg.012", "存档每 10 秒及关键事件后自动保存，异常退出不丢档。"), WwArt.Dim, 13, 18);
+        for (int i = 0; i < keys.Length; i++) { ky = WwUi.TextWrap(lx, ky - 8, lw, keys[i], WwArt.Paper, 14, 20) + 4; }
+        WwUi.TextWrap(lx, ky + 4, lw, Tr.T("dlg.012", "存档每 10 秒及关键事件后自动保存，异常退出不丢档。"), WwArt.Dim, 13, 18);
         // 语言
         double rx = x + 540; double rw = w - 576;
         WwUi.TL(rx, y + 96, Tr.T("dlg.lang", "语言 / Language"), WwArt.Gold, 16, true, rw);
@@ -144,7 +144,7 @@ public class WwModals {
             double cur = g.st[WwData.AchStat[i]]; double need = WwData.AchNeed[i];
             double fr = Math.Min(1, cur / need);
             WwArt.Bar(cx + 290, cy + 14, 130, 8, done ? 1 : fr, 0xFFB8862E, 0xFFFFE08A);
-            string pv = WwData.AchStat[i] == WwData.SMaxStage ? (done ? Tr.T("ui.101", "已达成") : WwData.RealmName((int)cur)) : WwData.N(Math.Min(cur, need)) + "/" + WwData.N(need);
+            string pv = WwData.AchStat[i] == WwData.SMaxStage ? (done ? Tr.T("ui.101", "已达成") : WwL.Big((int)cur / 4)) : WwData.N(Math.Min(cur, need)) + "/" + WwData.N(need);
             WwUi.TR(cx + 420, cy + 31, pv, done ? 0xFF8FE0A0 : WwArt.Dim, 11, false, 126);
         }
         for (int p = 0; p < pages; p++) {
@@ -181,7 +181,7 @@ public class WwModals {
                     G.Circle(cx + 18, ry + 19, 11, seen ? G.Lerp(WwData.ZoneColor[z], 0xFF000000, 0.4) : 0xFF141C1C);
                     string[] sg = new string[] { Tr.T("dlg.030", "怪"), Tr.T("dlg.031", "兽"), Tr.T("dlg.032", "傀"), Tr.T("dlg.033", "魂"), Tr.T("dlg.034", "禽"), Tr.T("dlg.035", "修"), Tr.T("dlg.036", "蛟") };
                     G.TextC(cx + 18, ry + 19, seen ? sg[WwData.FoeShape[f]] : "?", seen ? 0xFFFFF4E0 : 0xFF3F504C, 12, true);
-                    WwUi.TL(cx + 36, ry + 19, seen ? WwL.Foe(f) : "???", seen ? (k >= 3 ? 0xFFFFB27A : WwArt.Paper) : 0xFF3F504C, 13, k >= 3, 112);
+                    WwUi.LinesL(cx + 36, ry + 19, seen ? WwL.Foe(f) : "???", seen ? (k >= 3 ? 0xFFFFB27A : WwArt.Paper) : 0xFF3F504C, 13, 112, 2, k >= 3);
                 }
             }
         } else if (a.codexTab == 1) {
@@ -210,7 +210,7 @@ public class WwModals {
                     bool seen = g.itemSeen[t * 4 + s] == 1;
                     G.RRect(cx, ry, 190, 48, 8, seen ? 0xFF15282A : 0xFF0C1414);
                     if (seen) { WwInk.Item(s, t, 1, cx + 26, ry + 24, 0.8, a.time); }
-                    WwUi.TL(cx + 52, ry + 24, seen ? Tr.F("item.name", "{0}{1}", WwL.Tier(t), WwL.Slot(s)) : "???", seen ? WwData.TierColor[t] : 0xFF3F504C, 14, true, 136);
+                    WwUi.LinesL(cx + 52, ry + 24, seen ? Tr.F("item.name", "{0}{1}", WwL.Tier(t), WwL.Slot(s)) : "???", seen ? WwData.TierColor[t] : 0xFF3F504C, 14, 130, 2, true);
                 }
             }
         } else {
@@ -283,7 +283,7 @@ public class WwModals {
         WwUi.TC(640, 270, Tr.T("dlg.061", "九天劫云散尽，你踏上最后一级云阶。"), WwArt.Paper, 18, false, 1100);
         WwUi.TC(640, 320, WwL.Fmt(Tr.T("dlg.062", "游历 {0} · 轮回 {1} 次 · 成就 {2} · 图鉴 {3}/{4}"), WwData.Dur(g.playTime), Convert.ToString(g.rebirths), Convert.ToString(g.AchCount()), Convert.ToString(g.CodexCount()), Convert.ToString(WwGame.CodexTotal)), WwArt.Gold, 16, false, 1100);
         WwUi.TC(640, 360, Tr.T("dlg.063", "此世轮回所得道心翻倍。新的一轮，将从更高处开始。"), WwArt.Dim, 15, false, 1100);
-        WwUi.SealStamp(860, 190, 80, 1.0, -12, Tr.T("dlg.064", "飞升"));
+        if (Tr.CharWrap() && Tr.Code() != "th") { WwUi.SealStamp(860, 190, 80, 1.0, -12, Tr.T("dlg.064", "飞升")); } else { WwUi.SealStamp(640, 112, 64, 1.0, -8, Tr.T("dlg.064", "飞升")); }
         if (WwUi.Btn(560, 420, 160, 54, Tr.T("dlg.065", "继 续"), 0xFF8A6A2A, true, 19)) { a.modal = 0; a.tab = 7; }
     }
 

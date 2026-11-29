@@ -6,17 +6,17 @@ using Kit;
 // 多语言排版辅助：按钮字号自适应、按语言断行的提示框、外文印章、限宽单行文字。
 public class WwUi {
     public static bool Btn(double x, double y, double w, double h, string label, int col, bool en, double size) {
-        double f = Tr.Fit(label, w - 14, size, 10);
+        double f = Tr.Fit(label, (w - 16) * 0.93, size, 9);
         return Ui.Button(x, y, w, h, WwUi.Clip(label, w - 10, f), col, en, f);
     }
     public static void BtnArt(double x, double y, double w, double h, string label, int col, bool en, bool hov, double size) {
-        double f = Tr.Fit(label, w - 14, size, 10);
+        double f = Tr.Fit(label, (w - 16) * 0.93, size, 9);
         Ui.ButtonArt(x, y, w, h, WwUi.Clip(label, w - 10, f), col, en, hov, f);
     }
     // 限宽单行文字：超宽先缩字号
-    public static void TL(double x, double cy, string s, int col, double size, bool bold, double maxW) { double f = Tr.Fit(s, maxW, size, 9); G.TextL(x, cy, WwUi.Clip(s, maxW, f), col, f, bold); }
-    public static void TC(double cx, double cy, string s, int col, double size, bool bold, double maxW) { double f = Tr.Fit(s, maxW, size, 9); G.TextC(cx, cy, WwUi.Clip(s, maxW, f), col, f, bold); }
-    public static void TR(double rx, double cy, string s, int col, double size, bool bold, double maxW) { double f = Tr.Fit(s, maxW, size, 9); G.TextR(rx, cy, WwUi.Clip(s, maxW, f), col, f, bold); }
+    public static void TL(double x, double cy, string s, int col, double size, bool bold, double maxW) { if (bold) { maxW = maxW * 0.93; } double f = Tr.Fit(s, maxW, size, 9); G.TextL(x, cy, WwUi.Clip(s, maxW, f), col, f, bold); }
+    public static void TC(double cx, double cy, string s, int col, double size, bool bold, double maxW) { if (bold) { maxW = maxW * 0.93; } double f = Tr.Fit(s, maxW, size, 9); G.TextC(cx, cy, WwUi.Clip(s, maxW, f), col, f, bold); }
+    public static void TR(double rx, double cy, string s, int col, double size, bool bold, double maxW) { if (bold) { maxW = maxW * 0.93; } double f = Tr.Fit(s, maxW, size, 9); string c = WwUi.Clip(s, maxW, f); G.TextR(rx - (bold ? G.Measure(c, f) * 0.07 : 0), cy, c, col, f, bold); }
     public static double Size(string s, double maxW, double size) { return Tr.Fit(s, maxW, size, 9); }
     // 最小字号仍放不下时截断加省略号（兜底，保证不越界）
     public static string Clip(string s, double maxW, double fs) {
@@ -33,6 +33,85 @@ public class WwUi {
         return "…";
     }
 
+    // ---- 泰文：按字形簇断行（声调/上下元音附着前一字，前置元音附着后一字），优先在空格处断 ----
+    static bool ThMark(string c) {
+        string m = "ัิีึืฺุู็่้๊๋์ํ๎ำ";
+        return Txt.Count(c) == 1 && m.IndexOf(c) >= 0;
+    }
+    static bool ThLead(string c) { string m = "เแโใไ"; return Txt.Count(c) == 1 && m.IndexOf(c) >= 0; }
+    public static List<string> Clusters(string s) {
+        List<string> cs = Txt.Chars(s);
+        List<string> o = new List<string>();
+        string cur = "";
+        bool lead = false;
+        for (int i = 0; i < cs.Count; i++) {
+            string c = cs[i];
+            if (cur != "" && (WwUi.ThMark(c) || lead)) { cur = cur + c; lead = WwUi.ThLead(c); continue; }
+            if (cur != "") { o.Add(cur); }
+            cur = c; lead = WwUi.ThLead(c);
+        }
+        if (cur != "") { o.Add(cur); }
+        return o;
+    }
+    public static List<string> WrapTh(string s, double maxW, double fs) {
+        List<string> o = new List<string>();
+        List<string> paras = s.Split('\n');
+        for (int p = 0; p < paras.Count; p++) {
+            List<string> cl = WwUi.Clusters(paras[p]);
+            string line = ""; int lastSp = -1;
+            List<string> cur = new List<string>();
+            for (int i = 0; i < cl.Count; i++) {
+                cur.Add(cl[i]);
+                if (cl[i] == " ") { lastSp = cur.Count - 1; }
+                string t = WwUi.Join(cur, 0, cur.Count);
+                if (G.Measure(t, fs) > maxW && cur.Count > 1) {
+                    int cut = lastSp > 0 ? lastSp : cur.Count - 1;
+                    o.Add(WwUi.Join(cur, 0, cut).Trim());
+                    List<string> rest = new List<string>();
+                    for (int k = (lastSp > 0 ? cut + 1 : cut); k < cur.Count; k++) { rest.Add(cur[k]); }
+                    cur = rest; lastSp = -1;
+                }
+            }
+            // 防孤字：末行只剩 1–2 个字形簇时，从上一行挪 2 簇下来
+            if (cur.Count <= 2 && o.Count > 0 && cur.Count > 0) {
+                List<string> prev = WwUi.Clusters(o[o.Count - 1]);
+                if (prev.Count > 4) {
+                    string tail = WwUi.Join(prev, prev.Count - 2, prev.Count);
+                    string cand = tail + WwUi.Join(cur, 0, cur.Count);
+                    if (G.Measure(cand, fs) <= maxW) {
+                        o[o.Count - 1] = WwUi.Join(prev, 0, prev.Count - 2);
+                        o.Add(cand.Trim());
+                        continue;
+                    }
+                }
+            }
+            o.Add(WwUi.Join(cur, 0, cur.Count).Trim());
+        }
+        return o;
+    }
+    static string Join(List<string> a, int from, int to) { string s = ""; for (int i = from; i < to; i++) { s = s + a[i]; } return s; }
+    public static List<string> SoftWrap(string s, double maxW, double fs) {
+        if (Tr.Code() == "th") { return WwUi.WrapTh(s, maxW, fs); }
+        return Tr.Wrap(s, maxW, fs);
+    }
+    public static double TextWrap(double x, double y, double maxW, string s, int col, double size, double lineH) {
+        List<string> ls = WwUi.Wrap(s, maxW, size);
+        double yy = y;
+        for (int i = 0; i < ls.Count; i++) { G.Text(x, yy, ls[i], col, size, false); yy = yy + lineH; }
+        return yy;
+    }
+    // 圆形徽记里的首字：泰文跳过前置元音并带上附着符号
+    public static string Initial(string s) {
+        if (Tr.Code() == "th") {
+            List<string> cl = WwUi.Clusters(s);
+            if (cl.Count == 0) { return s; }
+            string c = cl[0];
+            List<string> cs = Txt.Chars(c);
+            if (cs.Count > 1 && WwUi.ThLead(cs[0])) { return cs[1]; }
+            return cs[0];
+        }
+        return Txt.First(s);
+    }
     // 太极式徽记（外文界面替代顶栏小印章）
     public static void Emblem(double cx, double cy, double r) {
         G.Circle(cx, cy, r + 3, 0xFF8A1A14);
@@ -42,22 +121,69 @@ public class WwUi {
         G.Circle(cx, cy + r * 0.32, r * 0.22, 0xFF8A1A14);
         G.Line(cx - r * 0.6, cy, cx + r * 0.6, cy, 0x80FFE9D6, 1.2);
     }
-    // 居中的多行短文字（最多 maxLines 行，先换行再缩字号）
-    public static void Lines(double cx, double cy, string s, int col, double size, double maxW, int maxLines) {
+    // 选字号与断行：先按语言软换行逐级缩小字号，满足行数/高度/宽度即用；都不行才在最小字号硬拆长词
+    public static List<string> Layout(string s, double maxW, double size, int maxLines, double maxH) {
         double fs = size;
-        List<string> ls = Tr.Wrap(s, maxW, fs);
-        while ((ls.Count > maxLines || WwUi.Widest(ls, fs) > maxW) && fs > 8) { fs = fs - 1; ls = Tr.Wrap(s, maxW, fs); }
-        if (ls.Count == 1) { G.TextC(cx, cy, ls[0], col, fs, true); return; }
-        double lh = fs + 2;
-        double y0 = cy - (ls.Count - 1) * lh / 2;
-        for (int i = 0; i < ls.Count && i < maxLines; i++) { G.TextC(cx, y0 + i * lh, ls[i], col, fs, true); }
+        while (fs >= 8) {
+            List<string> ls = WwUi.SoftWrap(s, maxW, fs);
+            if (ls.Count <= maxLines && WwUi.Widest(ls, fs) <= maxW && ls.Count * (fs + 3) <= maxH + 3) { WwUi.lastFs = fs; return ls; }
+            fs = fs - 1;
+        }
+        WwUi.lastFs = 8;
+        return WwUi.Wrap(s, maxW, 8);
+    }
+    public static double lastFs;
+    // 居中的多行短文字
+    public static void Lines(double cx, double cy, string s, int col, double size, double maxW, int maxLines) { WwUi.LinesH(cx, cy, s, col, size, maxW, maxLines, 999); }
+    public static void LinesH(double cx, double cy, string s, int col, double size, double maxW, int maxLines, double maxH) {
+        maxW = maxW * 0.93;
+        List<string> ls = WwUi.Layout(s, maxW, size, maxLines, maxH);
+        double fs = WwUi.lastFs;
+        double lh = fs + 3;
+        int n = Math.Min(ls.Count, maxLines);
+        double y0 = cy - (n - 1) * lh / 2;
+        for (int i = 0; i < n; i++) { G.TextC(cx, y0 + i * lh, WwUi.Clip(ls[i], maxW, fs), col, fs, true); }
+    }
+    // 左对齐多行，cy 为整块的垂直中心
+    public static void LinesL(double x, double cy, string s, int col, double size, double maxW, int maxLines, bool bold) {
+        if (bold) { maxW = maxW * 0.93; }
+        List<string> ls = WwUi.Layout(s, maxW, size, maxLines, 999);
+        double fs = WwUi.lastFs;
+        double lh = fs + 3;
+        int n = Math.Min(ls.Count, maxLines);
+        double y0 = cy - (n - 1) * lh / 2;
+        for (int i = 0; i < n; i++) { G.TextL(x, y0 + i * lh, WwUi.Clip(ls[i], maxW, fs), col, fs, bold); }
+    }
+    // 底部提示段落：最多 maxLines 行，底边对齐 yBottom
+    public static void Para(double x, double yBottom, double maxW, string s, int col, double size, int maxLines) {
+        List<string> ls = WwUi.Layout(s, maxW, size, maxLines, 999);
+        double fs = WwUi.lastFs;
+        double lh = fs + 3;
+        int n = Math.Min(ls.Count, maxLines);
+        for (int i = 0; i < n; i++) { G.TextL(x, yBottom - (n - 1 - i) * lh, WwUi.Clip(ls[i], maxW, fs), col, fs, false); }
     }
     static double Widest(List<string> ls, double fs) { double m = 0; for (int i = 0; i < ls.Count; i++) { double w = G.Measure(ls[i], fs); if (w > m) { m = w; } } return m; }
+    // 按语言断行，并把仍超宽的长词按字符硬拆
+    public static List<string> Wrap(string s, double maxW, double fs) {
+        List<string> ls = WwUi.SoftWrap(s, maxW, fs);
+        List<string> o = new List<string>();
+        for (int i = 0; i < ls.Count; i++) {
+            if (G.Measure(ls[i], fs) <= maxW) { o.Add(ls[i]); continue; }
+            List<string> cs = Txt.Chars(ls[i]);
+            string line = "";
+            for (int k = 0; k < cs.Count; k++) {
+                string t = line + cs[k];
+                if (line != "" && G.Measure(t, fs) > maxW) { o.Add(line); line = cs[k]; } else { line = t; }
+            }
+            if (line != "") { o.Add(line); }
+        }
+        return o;
+    }
     // 替代 Ui.DrawTip：按语言断行（拉丁语按词），高度按实际行数计算
     public static void DrawTip() {
         if (Ui.tipTitle == null) { return; }
         double w = 280;
-        List<string> ls = Tr.Wrap(Ui.tipBody == null ? "" : Ui.tipBody, w - 24, 14);
+        List<string> ls = WwUi.Wrap(Ui.tipBody == null ? "" : Ui.tipBody, w - 24, 14);
         double h = 46 + ls.Count * 19;
         double x = Math.Max(8, Math.Min(G.W - w - 8, Ui.tipX));
         double y = Ui.tipY;
@@ -81,7 +207,7 @@ public class WwUi {
         double w = Math.Max(size, Math.Min(size * 2.0, G.Measure(text, size * 0.3) + size * 0.4));
         G.RRect(cx - w / 2, cy - size / 2, w, size, size * 0.08, red);
         G.RStroke(cx - w / 2 + size * 0.07, cy - size / 2 + size * 0.07, w - size * 0.14, size * 0.86, size * 0.05, G.A(0xFFFFE9D6, alpha), size * 0.035);
-        WwUi.Lines(cx, cy, text, G.A(0xFFFFEFE0, alpha), size * 0.32, w - size * 0.3, 2);
+        WwUi.LinesH(cx, cy, text, G.A(0xFFFFEFE0, alpha), size * 0.32, w - size * 0.3, 2, size * 0.62);
     }
     public static void SealStamp(double cx, double cy, double size, double t, double angle, string text) {
         if (WwUi.SealCjk(text)) { Ui.SealStamp(cx, cy, size, t, angle, text); return; }

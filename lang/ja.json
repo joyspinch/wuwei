@@ -1185,5 +1185,6 @@
  "zone.name.7": "天外残墟",
  "zone.name.8": "劫雲深処",
  "zone.name.9": "太虚天階",
- "ui.period": "。"
+ "ui.period": "。",
+ "tab.matheld": "所持 {0}"
 }

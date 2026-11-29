@@ -1185,5 +1185,6 @@
  "zone.name.7": "Niebiańskie Ruiny",
  "zone.name.8": "Serce Trybulacji",
  "zone.name.9": "Schody Pustki",
- "ui.period": "."
+ "ui.period": ".",
+ "tab.matheld": "Posiadane: {0}"
 }
