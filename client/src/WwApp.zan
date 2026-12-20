@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Game.Foundation.Gui;
+using Zan.Gui;
+using Zan.Game.Foundation.Gui;
 using Kit;
 
 // 云阶问道 —— 应用外壳：标题 → 修行主界面（修士 / 八页签 / 指引·功课·见闻）+ 各类弹窗、反馈与巡演截图。

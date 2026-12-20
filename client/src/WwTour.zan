@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Game.Foundation.Gui;
+using Zan.Game.Foundation.Gui;
 using Kit;
 
 // 离屏巡演：KIT_OFFSCREEN=1 WW_TOUR=目录 ./build/mac/wuwei → 依次截取全部界面（独立存档 ~/.zan-wuwei-tour）。

@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Gui;
+using Zan.Gui;
 using Kit;
 
 // 云阶问道 —— 中栏八个页签：历练 秘境 功法 法宝 丹房 洞府 宗门 轮回。

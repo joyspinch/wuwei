@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Gui;
+using Zan.Gui;
 using Kit;
 
 // 云阶问道 —— 水墨风程序化美术（第二部分）：山水、仙鹤、楼阁、法宝/材料图标、雷电、符印、地图标记。

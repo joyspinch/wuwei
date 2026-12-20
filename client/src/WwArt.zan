@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Gui;
+using Zan.Gui;
 using Kit;
 
 // 云阶问道 —— 程序化美术：水墨山峦、打坐修士、精怪、药材/丹药图标、玉色面板。
